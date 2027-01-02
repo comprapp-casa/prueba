@@ -65,6 +65,7 @@ input.interruptor:checked::after { left: 23px; background: var(--papel); }
   min-width: 0; min-height: 48px; padding: 6px 4px; text-align: center; overflow-wrap: anywhere;
   background: var(--surface); border: var(--borde) solid var(--line); border-radius: var(--radio);
 }
+.segmentos button { padding-inline: 2px; font-size: 16px; }
 :is(.segmentos, .sitios, .chips) [aria-pressed=true] { font-weight: 700; color: var(--btntext); background: var(--accent); border-color: var(--accent); }
 .chips .mas { border-style: dashed; }
 

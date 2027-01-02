@@ -1,6 +1,7 @@
 // Pantalla de inicio: la cocina, ajustada al alto del móvil.
 
 import { h, boton, deMarcado, trazo } from '../util/dom.js';
+import { plural } from '../util/texto.js';
 import * as m from '../datos/modelo.js';
 import { ajuste, alCambiar, articulos, casaActual, ponerAjuste, productos } from '../datos/estado.js';
 import { tocaCopia } from '../datos/copia.js';
@@ -103,7 +104,10 @@ export function pintarInicio() {
   const todos = articulos();
   const enCasa = todos.filter((p) => p.quantity > 0 && !p.unplaced);
   const caduca = m.caducanPronto(todos);
-  for (const s of m.ORDEN_SITIOS) cuentas[s].textContent = enCasa.filter((p) => p.location === s).length;
+  for (const s of m.ORDEN_SITIOS) {
+    const n = enCasa.filter((p) => p.location === s).length;
+    cuentas[s].textContent = cuentas[s].closest('.puerta') ? plural(n, 'producto') : n;
+  }
   cuentas.total.textContent = enCasa.length;
   cuentas.caducan.textContent = caduca.total;
   cuentas.comprar.textContent = productos().filter((p) => m.enLista(p) && !p.ticked).length;

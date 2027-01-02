@@ -40,7 +40,6 @@
 .puerta::before { content: ''; position: absolute; top: 16px; left: 12px; width: 10px; height: min(110px, 54%); background: linear-gradient(90deg, #5b6a72, #f0f5f7 45%, #5b6a72); border-radius: 5px; box-shadow: 2px 2px 4px #0005; }
 .puerta b { font-size: 20px; }
 .puerta small { font-size: 15px; color: #465660; }
-.puerta small::after { content: ' productos'; }
 .abre .puerta { transform: rotateY(70deg); }
 
 .papelito { position: absolute; z-index: 2; top: 78px; left: 27px; right: 7px; padding: 22px 10px 14px; font-size: 16px; color: var(--notatexto); background: var(--nota); box-shadow: 3px 5px 9px #0003; transform: rotate(-1.5deg); transition: opacity .2s; }

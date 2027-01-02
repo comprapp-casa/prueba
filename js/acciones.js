@@ -41,7 +41,7 @@ export function sumarUnidades(visto, n = 1, { caducidad, precio } = {}) {
   const conFecha = !m.sinCaducidad(p.location);
   const nota = caducidad && conFecha ? ` · caduca el ${corta(caducidad)}` : '';
   return hacer([guardarProducto(nuevo)], `+${n} ${p.name} · ahora ${nuevo.quantity}${nota}`, {
-    acciones: conFecha && !caducidad ? [['📅 Caducidad', () => ponerCaducidad(p, nuevo, n)]] : [],
+    acciones: conFecha && !caducidad ? [['Caducidad', () => ponerCaducidad(p, nuevo, n)]] : [],
   });
 }
 
@@ -49,7 +49,7 @@ export function sumarUnidades(visto, n = 1, { caducidad, precio } = {}) {
 function avisoStock(antes, ahora) {
   if (m.faltaStock(antes) || !m.faltaStock(ahora) || ahora.ephemeral) return { nota: '', acciones: [] };
   if (m.enLista(ahora)) return { nota: ' · queda poco: ya está en la lista', acciones: [] };
-  return { nota: ' · queda poco', acciones: [['🛒 A la lista', () => ponerEnLista(ahora)]] };
+  return { nota: ' · queda poco', acciones: [['A la lista', () => ponerEnLista(ahora)]] };
 }
 
 export function gastarUnidades(visto, n = 1, { abiertasPrimero = false } = {}) {
