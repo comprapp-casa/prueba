@@ -15,7 +15,7 @@ export function abrirVarios() {
     titulo: 'Añadir varios', clase: 'alta', cerrarFuera: false,
     cuerpo: h('div', { class: 'pila' },
       h('div', { class: 'campo' }, h('span', {}, '¿Dónde van?'),
-        selector(m.ORDEN_SITIOS.map((s) => [s, h('span', {}, m.SITIOS[s].icono), m.SITIOS[s].nombre]), sitio, (s) => { sitio = s; }, 'sitios')),
+        selector(m.ORDEN_SITIOS.map((s) => [s, m.SITIOS[s].nombre]), sitio, (s) => { sitio = s; }, 'sitios')),
       h('label', {}, 'Categoría (opcional)', categoria),
       h('datalist', { id: 'cats-varios' }, [...new Set(categorias().map((c) => c.name))].map((c) => h('option', { value: c }))),
       pasoIA({
@@ -58,8 +58,8 @@ function revisar(lineas, sitio, categoria, raras) {
   const v = ventana({
     titulo: 'Revisar', clase: 'alta', cerrarFuera: false, protegida: true, tocada: true,
     cuerpo: h('div', { class: 'pila' },
-      raras.length > 0 && h('p', { class: 'aviso-precio' }, `⚠️ No he entendido ${plural(raras.length, 'línea')}: ${raras.join(' / ')}`),
-      pista(`Van a ${m.SITIOS[sitio].nombre}${categoria ? ` · ${categoria}` : ''}. Corrige lo que haga falta.`), filas),
+      raras.length > 0 && h('p', { class: 'ojo' }, `No he entendido ${plural(raras.length, 'línea')}: ${raras.join(' / ')}`),
+      pista(`Van a ${m.SITIOS[sitio].nombre}${categoria ? `, en ${categoria}` : ''}. Corrige lo que haga falta.`), filas),
     pie: [boton('', () => v.salir(), 'Cancelar'), anadir],
   });
 }

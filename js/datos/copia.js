@@ -70,6 +70,7 @@ function leerProducto(p, deNevera) {
     typicalFor: SITIOS[p.typicalFor] ? p.typicalFor : undefined,
     buySite: SITIOS[p.buySite] ? p.buySite : undefined,
     image: fotoValida(p.image) ? p.image : undefined,
+    drawing: p.drawing === true || undefined,
     lots: lista(p.lots).filter((l) => cuantos(l?.qty) && esFecha(l.expiry)).map((l) => ({ ...l, qty: cuantos(l.qty) })),
     opened: lista(p.opened).filter((a) => a && esFecha(a.expiry) && esFecha(a.openedAt))
       .map(({ lot, ...a }) => ({ ...a, ...(esFecha(lot?.expiry) && { lot }) })),

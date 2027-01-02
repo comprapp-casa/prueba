@@ -23,7 +23,7 @@ export function pasoIA({ instrucciones, titulo, archivo, ejemplo, con, recordar,
     }
     if (!(await compartirFoto(foto, instrucciones, titulo))) await avisar('No se ha podido abrir el menú de compartir.');
     return undefined;
-  }, '📤 Enviar a Gemini u otra IA');
+  }, 'Enviar a Gemini u otra IA');
   enviar.hidden = true;
 
   async function elegirYPreparar(camara) {
@@ -63,19 +63,19 @@ export function pasoIA({ instrucciones, titulo, archivo, ejemplo, con, recordar,
   return h('div', { class: 'pila' },
     h('p', { class: 'paso' }, h('b', {}, '1'), 'Pídeselo a la IA'),
     pista(`Copia este texto y pégalo en el chat de tu IA junto con ${con}.`),
-    boton('primario', async () => mensaje((await copiar(instrucciones)) ? 'Copiado. Pégalo en el chat de tu IA y adjunta la foto.' : 'No he podido copiarlo.'), '📋 Copiar'),
+    boton('primario', async () => mensaje((await copiar(instrucciones)) ? 'Copiado. Pégalo en el chat de tu IA y adjunta la foto.' : 'No he podido copiarlo.'), 'Copiar'),
     h('details', {}, h('summary', {}, 'O enviar la foto desde aquí'),
       h('div', { class: 'pila' },
         h('div', { class: 'dos' },
-          boton('', () => elegirYPreparar(true), '📸 Hacer foto'),
-          boton('', () => elegirYPreparar(false), '🖼️ Galería')),
+          boton('', () => elegirYPreparar(true), 'Hacer foto'),
+          boton('', () => elegirYPreparar(false), 'Galería')),
         imagen, enviar)),
     h('p', { class: 'paso' }, h('b', {}, '2'), 'Copia su respuesta y vuelve aquí'),
     boton('primario', async () => {
       const copiado = await leerPortapapeles();
       if (copiado === null) { aMano.open = true; texto.focus(); return mensaje('El móvil no me deja leer lo copiado: pégalo en el cuadro.'); }
       return entender(copiado);
-    }, '📋 Pegar la respuesta'),
+    }, 'Pegar la respuesta'),
     aMano,
     pista('La foto solo sale del móvil si tú la compartes.'));
 }

@@ -1,5 +1,5 @@
 // Generado por herramientas/preparar.ps1. No editar a mano.
-self.HUELLA = '4b4ebb0cf3d9';
+self.HUELLA = 'a1a4df83e9bc';
 self.ARCHIVOS = [
   './',
   './css/base.css',
@@ -35,6 +35,7 @@ self.ARCHIVOS = [
   './js/dialogos/varios.js',
   './js/navegacion.js',
   './js/pantallas/almacen.js',
+  './js/pantallas/anadir.js',
   './js/pantallas/casa.js',
   './js/pantallas/cocina-dibujo.js',
   './js/pantallas/gastos.js',
@@ -53,9 +54,11 @@ self.ARCHIVOS = [
   './js/servicios/nube.js',
   './js/servicios/sincro.js',
   './js/util/dialogo.js',
+  './js/util/dibujos.js',
   './js/util/dom.js',
   './js/util/fechas.js',
   './js/util/texto.js',
+  './letra/bricolage-grotesque-latin-wght-normal.woff2',
   './manifest.webmanifest',
   './prueba.css',
   './vendor/firebase/firebase-app.js',

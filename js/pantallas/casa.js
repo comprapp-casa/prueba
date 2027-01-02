@@ -1,4 +1,4 @@
-// «Compartir mi casa», dentro de Opciones. Solo existe si hay configuración de Firebase.
+// «Compartir mi casa», dentro de Ajustes. Solo existe si hay configuración de Firebase.
 
 import { h, boton, pista } from '../util/dom.js';
 import { confirmar, elegir, mensaje, preguntar } from '../util/dialogo.js';
@@ -7,6 +7,8 @@ import { copiar, compartirTexto } from '../servicios/compartir.js';
 import * as nube from '../servicios/nube.js';
 import * as sincro from '../servicios/sincro.js';
 import { plural } from '../util/texto.js';
+import { firebaseConfig } from '../config.js';
+import { vacio } from './piezas.js';
 
 let paso = ''; // qué formulario se ve: '', crear, entrar, olvido, crear-casa o codigo
 let ocupado = false;
@@ -17,7 +19,7 @@ const cuerpo = h('div', { class: 'pila' });
 // La zona es siempre la misma: al repintarse la pantalla no se pierde lo que se está escribiendo.
 const marcha = h('p', { class: 'nota', role: 'status' });
 const sinRed = h('p', { class: 'texto sin-red' }, 'Para cambiar algo aquí hace falta internet. Tu sesión sigue abierta y el resto de ComprApp funciona igual.');
-const zona = h('section', { class: 'panel casa' }, h('h3', {}, '🏡 Compartir mi casa'), marcha, sinRed, nota, cuerpo);
+const zona = h('section', { class: 'casa' }, marcha, sinRed, nota, cuerpo);
 
 nota.hidden = marcha.hidden = true;
 
@@ -71,14 +73,15 @@ const conNombre = (texto, cual = 'Escribe tu nombre.') => { if (!texto) throw ne
 
 const sinCuenta = {
   '': () => [
-    h('p', { class: 'texto' }, 'Sirve para que varias personas veáis y cambiéis los mismos productos, lista, compras y gastos. Es opcional: sin cuenta, ComprApp sigue funcionando igual.'),
+    h('p', { class: 'texto' }, 'Sirve para que varias personas veáis y cambiéis los mismos productos, lista, compras y gastos. Es opcional: sin cuenta, ComprApp sigue funcionando igual y todo se queda en este móvil.'),
+    pista('Al compartir, los datos de la casa se guardan en Firebase, un servicio de Google, en Madrid. Los ve toda la casa, también los gastos. Tu correo y tu contraseña los guarda Google aparte, en Estados Unidos. Quien administra el proyecto de Firebase de esta app puede ver los datos de la casa y tu correo, pero no tu contraseña.'),
     boton('primario', irA('crear'), 'Crear una cuenta'),
     boton('', irA('entrar'), 'Ya tengo cuenta'),
     casaActual() && boton('enlace', dejarDeVerla, 'Dejar de usar la casa en este móvil'),
   ],
   crear: () => [
     formulario([CORREO, clave('Contraseña nueva', 'new-password')], 'Crear cuenta', nube.crearCuenta),
-    pista('La contraseña, de al menos 6 letras o números.'),
+    pista(`La contraseña, de al menos ${nube.MIN_CLAVE} letras o números.`),
     boton('', irA('entrar'), 'Ya tengo cuenta'),
     boton('enlace', irA(''), 'Volver'),
   ],
@@ -126,7 +129,7 @@ const cuando = new Intl.DateTimeFormat('es', { weekday: 'long', hour: '2-digit',
 const vigentes = () => nube.estadoNube().invitaciones?.filter((i) => i.caduca > Date.now()) ?? [];
 
 async function compartirCodigo(codigo) {
-  const r = await compartirTexto('ComprApp', `Entra en mi casa de ComprApp: ${location.origin}${location.pathname}\nEn Opciones → «Compartir mi casa» → «Tengo un código», escribe: ${bonito(codigo)}\nVale una vez y dura 23 horas.`);
+  const r = await compartirTexto('ComprApp', `Entra en mi casa de ComprApp: ${location.origin}${location.pathname}\nEn Ajustes, «Compartir mi casa», «Tengo un código», escribe: ${bonito(codigo)}\nVale una vez y dura 23 horas.`);
   if (r === 'copiado') mensaje('Mensaje copiado. Pégalo donde quieras.');
   if (r === 'nada') mensaje('No se ha podido compartir. Apunta el código.');
 }
@@ -152,7 +155,7 @@ async function pasarCargo(otros) {
 /** Aviso de lo que se perdería al dejar la casa en este móvil. */
 async function sinEnviar() {
   const n = await sincro.cuantosQuedan();
-  return n ? `⚠️ Hay ${plural(n, 'cambio')} sin enviar a la casa: si sigues, se perderá lo que falte.\n\n` : '';
+  return n ? `Hay ${plural(n, 'cambio')} sin enviar a la casa: si sigues, se perderá lo que falte.\n\n` : '';
 }
 
 async function salir(nombre) {
@@ -278,7 +281,7 @@ sincro.alCambiarSincro(pintar);
 addEventListener('online', pintar);
 addEventListener('offline', pintar);
 
-export function panelCasa() {
+export function casa() {
   pintar();
-  return zona;
+  return { titulo: 'Compartir mi casa', contenido: firebaseConfig ? zona : vacio('Esta versión no permite compartir la casa.') };
 }

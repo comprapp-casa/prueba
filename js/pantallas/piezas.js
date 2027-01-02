@@ -1,142 +1,158 @@
-// Piezas que se repiten en varias pantallas: tarjetas, secciones y menús.
+// Piezas que se repiten en varias pantallas: la fila de un producto, los grupos que se pliegan y sus dibujos.
 
-import { h, boton, etiqueta, contador } from '../util/dom.js';
+import { h, boton } from '../util/dom.js';
+import { dibujo, icono } from '../util/dibujos.js';
 import { ventana, elegir } from '../util/dialogo.js';
-import { corta, textoQuedan } from '../util/fechas.js';
-import { euros } from '../util/texto.js';
-import { emojiDe } from '../datos/clasificar.js';
-import { textoLote } from '../datos/caducidades.js';
+import { corta, diasHasta } from '../util/fechas.js';
+import { plural } from '../util/texto.js';
 import * as m from '../datos/modelo.js';
 import * as acciones from '../acciones.js';
-import { estaPlegado, plegar } from '../navegacion.js';
+import { estaPlegado, plegar, refrescar } from '../navegacion.js';
 import { abrirFormulario } from '../dialogos/producto.js';
 import { abrirMover } from '../dialogos/mover.js';
 
-export const vacio = (texto, clase = '') => h('p', { class: `vacio ${clase}`.trim() }, texto);
+export const vacio = (texto) => h('p', { class: 'vacio' }, texto);
+export const apartado = (texto) => h('h2', { class: 'apartado' }, texto);
 
-/** Foto del producto o, si no tiene, su emoji. */
-export function miniatura(p) {
-  if (!p.image) return h('span', { class: 'mini', 'aria-hidden': 'true' }, emojiDe(p.name) ?? (p.freeText ? '📝' : m.SITIOS[p.location].icono));
-  return h('button', { type: 'button', class: 'mini', 'aria-label': `Ver la foto de ${p.name}`, onclick: (e) => { e.stopPropagation(); verFoto(p); } },
-    h('img', { src: p.image, alt: '', loading: 'lazy' }));
+/** La foto del producto (se amplía al tocarla) o, si no tiene o prefiere el dibujo, su dibujo. */
+export function miniatura(p, { ampliar = true } = {}) {
+  if (!m.conFoto(p)) return h('span', { class: 'mini', 'aria-hidden': 'true' }, dibujo(p.name));
+  // Una foto del catálogo puede no cargar sin conexión: entonces, el dibujo.
+  const foto = h('img', { src: p.image, alt: '', loading: 'lazy', onerror: () => foto.parentNode?.replaceWith(h('span', { class: 'mini', 'aria-hidden': 'true' }, dibujo(p.name))) });
+  return ampliar
+    ? h('button', { type: 'button', class: 'mini', 'aria-label': `Ver la foto de ${p.name}`, onclick: (e) => { e.stopPropagation(); e.preventDefault(); verFoto(p); } }, foto)
+    : h('span', { class: 'mini' }, foto);
 }
 
 function verFoto(p) {
-  ventana({ titulo: p.name, clase: 'foto', cuerpo: h('img', { src: p.image, alt: `Foto de ${p.name}` }) });
+  const v = ventana({ titulo: p.name, clase: 'foto', cuerpo: h('div', { class: 'pila' },
+    h('img', { src: p.image, alt: `Foto de ${p.name}` }),
+    boton('', () => { v.cerrar(); abrirFormulario(p); }, 'Ver el producto')) });
 }
 
-/** Menú de acciones desde abajo. opciones: [[icono, texto, función], ...] */
-export function menu(titulo, opciones) {
-  const v = ventana({
-    titulo, clase: 'hoja',
-    cuerpo: h('div', { class: 'pila' }, opciones.filter(Boolean).map(([icono, texto, fn]) =>
-      boton('fila-menu', () => { v.cerrar(); fn(); }, h('span', { 'aria-hidden': 'true' }, icono), texto))),
-  });
-}
+/** Fila con dibujo que lleva a algún sitio o hace algo. */
+export const opcion = (texto, detalle, fn, { dibujo: cual, valor } = {}) =>
+  boton('opcion', fn, cual && icono(cual), h('span', {}, texto, detalle && h('small', {}, detalle)), valor && h('b', {}, valor));
+
+// ---------- Cuánto queda ----------
 
 async function pedirNivel(p, unidad) {
   const granel = !!p.bulk && !unidad;
   const nivel = await elegir(`¿Cuánto queda de ${p.name}?`, [
     ...m.NIVELES.map((n) => [n, m.textoNivel(n, granel)]),
-    ['fin', '✓ Gastado'],
-  ]);
+    ['fin', 'Gastado'],
+  ], unidad && `Abierto el ${corta(unidad.openedAt)}`);
   if (nivel === 'fin') await (unidad ? acciones.terminarAbierto(p, unidad) : acciones.gastarUnidades(p));
   else if (nivel) await acciones.cambiarNivel(p, nivel, unidad);
 }
 
-function botonNivel(p, unidad) {
+/** Los tres cuadraditos. Al tocarlos se elige cuánto queda. */
+export function botonNivel(p, unidad) {
   const nivel = (unidad ?? p).level ?? 'lleno';
   return h('button', {
-    type: 'button', class: `nivel ${nivel}`, 'aria-label': `Nivel: ${m.textoNivel(nivel, !!p.bulk && !unidad)}. Cambiar`,
+    type: 'button', class: `nivel ${nivel}`,
+    'aria-label': `${unidad ? 'Abierto' : 'Queda'}: ${m.textoNivel(nivel, !!p.bulk && !unidad)}. Cambiar`,
     onclick: (e) => { e.stopPropagation(); pedirNivel(p, unidad); },
-  }, m.textoNivel(nivel, !!p.bulk && !unidad), ' ▾');
+  }, h('span', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')));
 }
 
-/** La parte de la tarjeta que se toca para editar. */
-const info = (p, etiquetas) =>
-  h('button', { type: 'button', class: 'info', onclick: () => abrirFormulario(p) },
-    h('strong', {}, p.name), h('span', { class: 'etqs' }, etiquetas));
+// ---------- Días ----------
 
-const puntos = (p, abrir) => h('button', { type: 'button', class: 'puntos', 'aria-label': `Más opciones de ${p.name}`, onclick: abrir }, '⋯');
+const LEJOS = 20; // con más días, la columna se queda vacía y se dice debajo del nombre
 
-const opcionLista = (p) => [m.enLista(p) ? '✕' : '🛒', m.enLista(p) ? 'Quitar de la lista' : 'Añadir a la lista', () => acciones.alternarLista(p)];
-
-/** Tarjeta normal de un producto. conSitio: indica dónde está guardado. */
-export function tarjeta(p, { conSitio = false } = {}) {
-  const lotes = [...p.lots].sort((a, b) => a.expiry.localeCompare(b.expiry));
-  const lote = lotes[0];
-  const siguiente = lotes.find((l) => l.expiry !== lote.expiry);
-  const agotado = p.quantity === 0;
-  const etiquetas = [
-    conSitio && etiqueta(`${m.SITIOS[p.location].icono} ${m.SITIOS[p.location].nombre}`),
-    lote && etiqueta(textoLote(p, lote, m.DIAS_PRONTO), m.urgencia(lote.expiry)),
-    siguiente && etiqueta(`+${lotes.filter((l) => l !== lote).reduce((t, l) => t + l.qty, 0)} el ${corta(siguiente.expiry)}`),
-    p.opened.length > 0 && etiqueta(`📂 ${p.opened.length} abierto${p.opened.length === 1 ? '' : 's'}`),
-    p.price !== undefined && etiqueta(euros(p.price)),
-    p.essential && etiqueta('⭐', 'acento'),
-    m.pocoStock(p) && etiqueta('Poco stock', 'ambar'),
-    m.enLista(p) && etiqueta('🛒 En lista', 'verde'),
-    p.pending && etiqueta('📝 Sin completar', 'ambar'),
-  ];
-  return h('article', { class: `tarjeta ${m.urgencia(lote?.expiry)}` },
-    miniatura(p),
-    info(p, etiquetas),
-    !agotado && m.llevaNivel(p) && botonNivel(p),
-    agotado
-      ? boton(`pildora ${m.enLista(p) ? 'si' : ''}`, () => acciones.alternarLista(p), m.enLista(p) ? '✓ En lista' : '🛒 A la lista')
-      : contador(m.cerradas(p), (d) => (d > 0 ? acciones.sumarUnidades(p) : m.cerradas(p) && acciones.gastarUnidades(p)), `de ${p.name}`),
-    puntos(p, () => menu(p.name, [
-      ['✏️', 'Editar', () => abrirFormulario(p)],
-      !agotado && opcionLista(p),
-      m.cerradas(p) > 0 && !m.sinCaducidad(p.location) && ['📂', 'Abrir una unidad', () => acciones.abrirUnidad(p)],
-      m.cerradas(p) > 0 && ['🔀', 'Mover a otro sitio', () => abrirMover(p)],
-      m.cerradas(p) > 0 && ['🗑️', 'Lo he tirado', () => acciones.tirar(p)],
-      agotado && ['➕', 'He comprado uno', () => acciones.sumarUnidades(p)],
-    ])));
+/** Lo que falta hasta una fecha, en pocas letras. Una orientativa que ya pasó no dice «pasado». */
+export function cuando({ expiry, approx }) {
+  const d = diasHasta(expiry);
+  if (d < 0) return approx ? 'Aprox.' : 'Pasado';
+  if (d < 2) return d ? 'mañana' : 'hoy';
+  return d <= 60 ? `${d} días` : d <= 365 ? `${Math.round(d / 30)} meses` : 'más de un año';
 }
 
-/** Tarjeta de una unidad abierta. */
-export function tarjetaAbierto(p, unidad, { conSitio = false } = {}) {
-  return h('article', { class: `tarjeta ${m.urgencia(unidad.expiry)}` },
-    miniatura(p),
-    info(p, [
-      conSitio && etiqueta(`${m.SITIOS[p.location].icono} ${m.SITIOS[p.location].nombre}`),
-      etiqueta(textoQuedan(unidad.expiry), m.urgencia(unidad.expiry)),
-      etiqueta(`Abierto el ${corta(unidad.openedAt)}`),
-    ]),
-    botonNivel(p, unidad),
-    puntos(p, () => menu(p.name, [
-      ['✓', 'Gastado', () => acciones.terminarAbierto(p, unidad)],
-      ['↩️', 'Volver a cerrar', () => acciones.cerrarAbierto(p, unidad)],
-      ['🗑️', 'Lo he tirado', () => acciones.tirar(p, unidad)],
-      opcionLista(p),
-      p.location === 'despensa' && ['🧊', 'Pasarlo a la nevera', () => acciones.abiertoALaNevera(p, unidad)],
-      ['✏️', 'Editar', () => abrirFormulario(p)],
-    ])));
+function columnaDias(fecha) {
+  const d = fecha ? diasHasta(fecha.expiry) : Infinity;
+  const texto = d <= LEJOS ? cuando(fecha) : '';
+  return h('span', { class: `f-dias ${d <= m.DIAS_PRONTO ? 'pronto' : ''}` }, d <= 1 && texto !== 'Aprox.' ? h('b', {}, texto) : texto);
 }
 
-/**
- * Sección que se pliega. id sirve para recordar si estaba plegada;
- * botones son los de la cabecera; abierta fuerza que se vea desplegada.
- */
-export function seccion({ id, titulo, clase = '', cuenta, botones = [], abierta, plegadaAlPrincipio = false }, ...contenido) {
-  const clave = plegadaAlPrincipio ? `ver:${id}` : id;
-  const el = h('details', { class: `seccion ${clase}`.trim(), open: abierta ?? (estaPlegado(clave) === plegadaAlPrincipio) },
+export const conDias = (p) => { const c = m.primeraCaducidad(p); return !!c && diasHasta(c.expiry) <= LEJOS; };
+
+// ---------- Filas ----------
+
+let tocada = null; // la fila que enseña sus botones
+export const soltarFila = () => { tocada = null; };
+
+function fila({ clave, p, nota, niveles, cantidad, dias, botones, extra }) {
+  const abierta = tocada === clave;
+  const alternar = () => { tocada = abierta ? null : clave; refrescar(); };
+  return h('article', { class: 'fila' },
+    h('div', { class: 'f-linea', onclick: alternar },
+      miniatura(p),
+      h('div', { class: 'f-centro' },
+        h('button', { type: 'button', class: 'f-info', 'aria-expanded': String(abierta), onclick: (e) => { e.stopPropagation(); alternar(); } },
+          p.name, nota && h('small', {}, nota)),
+        niveles.length > 0 && h('div', { class: 'niveles' }, niveles)),
+      cantidad && h('span', { class: 'f-cant' }, cantidad),
+      dias, extra),
+    abierta && h('div', { class: 'acciones' }, botones.filter(Boolean).map(([texto, fn]) => boton('b', fn, texto))));
+}
+
+const enSitio = (p) => (p.unplaced ? 'Por ubicar' : m.SITIOS[p.location].nombre);
+const botonLista = (p) => [m.enLista(p) ? 'Quitar de la lista' : 'A la lista', () => acciones.alternarLista(p)];
+
+/** Fila de un producto. conSitio: dice dónde está. columna: false si aquí nadie tiene fecha cercana. extra: un botón a la derecha. */
+export function filaProducto(p, { conSitio = false, columna = true, extra } = {}) {
+  const fecha = m.primeraCaducidad(p);
+  const fechas = new Set([...p.lots, ...p.opened].map((x) => x.expiry));
+  const nota = [
+    conSitio && enSitio(p),
+    !p.quantity && 'no queda',
+    fecha && diasHasta(fecha.expiry) > LEJOS && cuando(fecha),
+    fechas.size > 1 && 'varias fechas',
+    m.pocoStock(p) && 'queda poco',
+    p.pending && 'sin completar',
+    m.enLista(p) && 'en la lista',
+  ].filter(Boolean).join(', ');
+  return fila({
+    clave: p.id, p, extra,
+    nota: nota && nota[0].toUpperCase() + nota.slice(1),
+    niveles: [...p.opened.map((u) => botonNivel(p, u)), ...(m.cerradas(p) && m.llevaNivel(p) ? [botonNivel(p)] : [])],
+    cantidad: p.quantity ? `×${p.quantity}` : '–',
+    dias: columna && columnaDias(fecha),
+    botones: [
+      p.quantity > 0 && ['Gastar 1', () => acciones.gastarUnidades(p, 1, { abiertasPrimero: true })],
+      [p.quantity ? 'Añadir 1' : 'He comprado 1', () => acciones.sumarUnidades(p)],
+      botonLista(p),
+      p.location === 'congelador' && !p.unplaced && m.cerradas(p) > 0 && ['A la nevera', () => (m.cerradas(p) > 1 ? abrirMover(p, 'nevera') : acciones.moverUnidades(p, 'nevera', 1))],
+      ['Más', () => abrirFormulario(p)],
+    ],
+  });
+}
+
+/** Fila de una unidad abierta, en «Caducan». */
+export function filaAbierto(p, unidad) {
+  return fila({
+    clave: `${p.id}/${p.opened.indexOf(unidad)}`, p,
+    nota: `${enSitio(p)}, abierto el ${corta(unidad.openedAt)}`,
+    niveles: [botonNivel(p, unidad)],
+    dias: columnaDias(unidad),
+    botones: [
+      ['Gastado', () => acciones.terminarAbierto(p, unidad)],
+      ['Lo he tirado', () => acciones.tirar(p, unidad)],
+      p.location === 'despensa' && ['A la nevera', () => acciones.abiertoALaNevera(p, unidad)],
+      botonLista(p),
+      ['Más', () => abrirFormulario(p)],
+    ],
+  });
+}
+
+/** Grupo que se pliega y se acuerda de cómo estaba. mas: lo que hace su botón +. */
+export function grupo({ id, titulo, cuenta, mas, plegadoAlPrincipio = false }, ...contenido) {
+  const clave = plegadoAlPrincipio ? `ver:${id}` : id;
+  const el = h('details', { class: 'grupo', open: estaPlegado(clave) === plegadoAlPrincipio, ontoggle: () => plegar(clave, el.open === plegadoAlPrincipio) },
     h('summary', {},
-      h('span', { class: 's-titulo' }, titulo),
-      cuenta !== undefined && h('span', { class: 's-cuenta' }, String(cuenta)),
-      h('span', { class: 's-botones' }, botones),
-      h('span', { class: 's-flecha', 'aria-hidden': 'true' }, '▾')),
-    h('div', { class: 's-cuerpo' }, contenido));
-  if (abierta === undefined) {
-    el.addEventListener('toggle', () => plegar(clave, el.open === plegadaAlPrincipio));
-  }
+      h('span', { class: 'g-titulo' }, titulo),
+      h('span', { class: 'g-cuenta', 'aria-label': plural(cuenta, 'producto') }, String(cuenta)),
+      mas && h('button', { type: 'button', class: 'g-mas', 'aria-label': `Añadir a ${titulo}`, onclick: (e) => { e.preventDefault(); mas(); } }, '+')),
+    contenido);
   return el;
 }
-
-/** Botón redondo en la cabecera de una sección (sin plegarla al tocarlo). */
-export const botonSeccion = (texto, nombre, fn, desactivado = false) =>
-  h('button', {
-    type: 'button', class: 's-boton', 'aria-label': nombre, disabled: desactivado,
-    onclick: (e) => { e.preventDefault(); e.stopPropagation(); fn(); },
-  }, texto);

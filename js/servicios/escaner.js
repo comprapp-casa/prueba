@@ -120,7 +120,7 @@ function conCamara(alLeer) {
     };
 
     const video = h('video', { playsInline: true, muted: true });
-    const luz = h('button', { type: 'button', hidden: true, onclick: () => cambiarLuz() }, '🔦 Luz');
+    const luz = h('button', { type: 'button', hidden: true, onclick: () => cambiarLuz() }, 'Luz');
     const aviso = h('p', { class: 'esc-aviso' }, 'Abriendo la cámara…');
     const dialogo = h('dialog', { class: 'escaner', 'aria-label': 'Escanear código', oncancel: () => terminar(null), onclose: () => terminar(null) },
       video,
@@ -128,12 +128,13 @@ function conCamara(alLeer) {
       aviso,
       h('div', { class: 'esc-botones' },
         luz,
-        h('button', { type: 'button', onclick: () => otraForma('foto', porFoto) }, '📸 Foto'),
-        h('button', { type: 'button', onclick: () => otraForma('teclado', escribirlo) }, '⌨️ Escribir'),
+        h('button', { type: 'button', onclick: () => otraForma('foto', porFoto) }, 'Foto'),
+        h('button', { type: 'button', onclick: () => otraForma('teclado', escribirlo) }, 'Escribir'),
         h('button', { type: 'button', onclick: () => terminar(null) }, alLeer ? 'Listo' : 'Cancelar')),
     );
     document.body.append(dialogo);
     dialogo.showModal();
+    recogerMensaje();
 
     let encendida = false;
     async function cambiarLuz() {

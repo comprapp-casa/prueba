@@ -122,7 +122,7 @@ function revisar(leidas, extra) {
       extra.raras.length > 0 && `No he entendido ${plural(extra.raras.length, 'línea')}: ${extra.raras.join(' / ')}`,
       dia() < sumarDias(-DIAS_TICKET_VIEJO) && `La compra es del ${larga(dia()).toLowerCase()} de ${dia().slice(0, 4)}. Si no es así, cambia la fecha abajo.`,
       total() < 0 && 'Los descuentos suman más que la compra: revísalos.',
-    ].filter(Boolean).map((t) => h('p', { class: 'aviso-precio' }, `⚠️ ${t}`)));
+    ].filter(Boolean).map((t) => h('p', { class: 'ojo' }, t)));
     const dudosas = activas().filter((l) => l.dudas.length).length;
     estado.textContent = `${plural(activas().length, 'línea')} · ${euros(total())}${dudosas ? ` · ${plural(dudosas, 'dudosa')}, arriba` : ''}`;
     aceptar.disabled = !activas().length;
@@ -147,31 +147,30 @@ function revisar(leidas, extra) {
       const p = comoQuedaria(l);
       const sin = m.sinCaducidad(l.sitio);
       const lote = sin ? null : { expiry: l.caduca ?? sumarDias(diasQueDura(p), dia()), approx: !l.caduca };
-      const { icono } = m.SITIOS[l.sitio];
       caja.className = `linea-ticket ${l.destino === 'ignorar' ? 'ignorada' : l.dudas.length ? 'falta' : ''}`;
       titulo.textContent = `${l.enCasa || l.name} `;
       detalle.textContent = l.destino === 'ignorar' ? 'No se guarda'
-        : `${l.qty * l.trae} ud. · ${l.price === undefined ? 'sin precio' : euros(l.price * l.qty)} · ${icono}${lote ? ` ${textoLote(p, lote, m.DIAS_PRONTO)}` : ''}`;
+        : `${l.qty * l.trae} ud. · ${l.price === undefined ? 'sin precio' : euros(l.price * l.qty)} · ${m.SITIOS[l.sitio].nombre}${lote ? ` · ${textoLote(p, lote, m.DIAS_PRONTO)}` : ''}`;
       caducidad.hidden = sin;
       dias.placeholder = sin ? '' : String(diasQueDura({ ...p, typicalDays: l.dias === null ? undefined : p.typicalDays }));
       resumen();
     }
     const pintar = () => {
       const destino = h('select', { 'aria-label': `Producto para ${l.name}`, onchange: (e) => elegirDestino(e.target.value) },
-        h('option', { value: 'nuevo' }, '➕ Producto nuevo'),
-        h('option', { value: 'ignorar' }, '✕ Ignorar esta línea'),
+        h('option', { value: 'nuevo' }, 'Producto nuevo'),
+        h('option', { value: 'ignorar' }, 'Ignorar esta línea'),
         l.sugeridos.length > 0 && h('optgroup', { label: 'Parecidos' }, l.sugeridos.map(opcion)),
         h('optgroup', { label: 'Todos' }, articulos().filter((p) => !l.sugeridos.includes(p)).sort(porNombre).map(opcion)));
       destino.value = l.destino;
       const sitio = h('select', { onchange: (e) => { l.sitio = e.target.value; alCambiar(); } },
-        m.ORDEN_SITIOS.map((s) => h('option', { value: s }, `${m.SITIOS[s].icono} ${m.SITIOS[s].nombre}`)));
+        m.ORDEN_SITIOS.map((s) => h('option', { value: s }, m.SITIOS[s].nombre)));
       sitio.value = l.sitio;
       dias.value = l.dias ?? '';
       caja.replaceChildren(cabecera, h('div', { class: 'pila' },
         pista(`En el ticket: ${l.name}`),
-        l.dudas.map((d) => h('p', { class: 'aviso-precio' }, d)),
+        l.dudas.map((d) => h('p', { class: 'ojo' }, d)),
         l.destino === 'nuevo' && l.sugeridos.slice(0, 3).map((p) =>
-          boton('', () => elegirDestino(p.id), `🔗 Es «${p.name}» (${m.SITIOS[p.location].nombre.toLowerCase()})`)),
+          boton('', () => elegirDestino(p.id), `Es «${p.name}» (${m.SITIOS[p.location].nombre.toLowerCase()})`)),
         destino,
         l.destino !== 'ignorar' && [
           h('div', { class: 'dos' },
@@ -180,7 +179,7 @@ function revisar(leidas, extra) {
           camposLinea(l, { alCambiar, precioAnterior: () => (l.varia ? undefined : m.precioUd(buscar(l.destino) ?? {})) }),
           caducidad,
           !l.granel && h('label', { class: 'linea-interruptor' },
-            h('span', {}, '🍎 A peso', h('small', {}, 'Entra como 1 y luego dices cuántas piezas son')),
+            h('span', {}, 'A peso', h('small', {}, 'Entra como 1 y luego dices cuántas piezas son')),
             h('input', { type: 'checkbox', class: 'interruptor', checked: l.varia, onchange: (e) => { l.varia = e.target.checked; if (l.varia) l.trae = 1; pintar(); } })),
         ]));
       alCambiar();
@@ -204,11 +203,11 @@ function revisar(leidas, extra) {
       avisos,
       pista('Lo dudoso está arriba. Toca una línea para corregirla, o guarda tal cual.'),
       filas,
-      extra.bolsas > 0 && pista(`🛍️ Bolsa: ${euros(extra.bolsas)}. Cuenta en Gastos y no entra en casa.`),
-      boton('', () => { const l = proponer(nuevoDescuento()); lineas.push(l); filas.append(fila(l)); resumen(); }, '💸 Añadir descuento'),
+      extra.bolsas > 0 && pista(`Bolsa: ${euros(extra.bolsas)}. Cuenta en Gastos y no entra en casa.`),
+      boton('', () => { const l = proponer(nuevoDescuento()); lineas.push(l); filas.append(fila(l)); resumen(); }, 'Añadir descuento'),
       zonaSobras,
       h('label', {}, 'Fecha de la compra', fecha),
-      h('details', {}, h('summary', {}, '🏷️ Nombre y reparto (opcional)'), reparto.el)),
+      h('details', {}, h('summary', {}, 'Nombre y reparto (opcional)'), reparto.el)),
     pie: [h('div', { class: 'v-estado' }, estado), boton('', () => v.salir(), 'Cancelar'), aceptar],
   });
   filas.append(...lineas.map(fila));

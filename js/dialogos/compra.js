@@ -20,7 +20,7 @@ export function corregirCompra(c) {
     const total = m.totalCompra({ lines: validas });
     estado.textContent = !validas.length ? 'No queda ninguna línea. Si quieres quitar la compra, usa «Eliminar».'
       : total < 0 ? 'Los descuentos suman más que la compra: revísalos.'
-        : `Total ${euros(total)}${c.mine > total ? `. Tu parte (${euros(c.mine)}) es mayor: cámbiala en «Reparto».` : ''}`;
+        : `Total ${euros(total)}${c.mine > total ? `. Tu parte (${euros(c.mine)}) es mayor: cámbiala en «Repartir».` : ''}`;
     aceptar.disabled = !validas.length || total < 0;
   }
   const fila = (l) => {
@@ -40,8 +40,8 @@ export function corregirCompra(c) {
       pista('Si era un pack: Cantidad 1, el precio del pack entero y en «Trae», cuántas unidades lleva. Lo que tienes en casa no cambia.'),
       h('label', {}, 'Fecha', fecha),
       filas,
-      boton('', () => { const l = { name: '', qty: 1, price: undefined, trae: 1 }; lineas.push(l); filas.append(fila(l)); filas.lastChild.querySelector('input').focus(); resumen(); }, '＋ Añadir línea'),
-      boton('', () => { const l = nuevoDescuento(); lineas.push(l); filas.append(fila(l)); resumen(); }, '💸 Añadir descuento')),
+      boton('', () => { const l = { name: '', qty: 1, price: undefined, trae: 1 }; lineas.push(l); filas.append(fila(l)); filas.lastChild.querySelector('input').focus(); resumen(); }, 'Añadir línea'),
+      boton('', () => { const l = nuevoDescuento(); lineas.push(l); filas.append(fila(l)); resumen(); }, 'Añadir descuento')),
     pie: [h('div', { class: 'v-estado' }, estado), boton('', () => v.salir(), 'Cancelar'), aceptar],
   });
   resumen();

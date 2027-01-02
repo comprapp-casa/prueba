@@ -1,17 +1,18 @@
-// Opciones: copia de seguridad, compartir la casa, aspecto, pasillos y ayuda.
+// Ajustes: copia de seguridad, compartir la casa, aspecto, pasillos y ayuda.
 
 import { h, boton, selector, pista } from '../util/dom.js';
 import { ventana, avisar, confirmar, mensaje, ocultarMensaje } from '../util/dialogo.js';
-import { corta, diasHasta, larga } from '../util/fechas.js';
+import { corta, diasHasta, larga, sumarDias } from '../util/fechas.js';
 import { plural } from '../util/texto.js';
 import { PASILLOS } from '../datos/clasificar.js';
 import { ajuste, ponerAjuste, articulos, casaActual, compras } from '../datos/estado.js';
 import { leerNevera } from '../datos/bd.js';
-import { descargarCopia, leerCopia, importarCopia, copiaAnterior, deshacerImportacion } from '../datos/copia.js';
+import { descargarCopia, leerCopia, importarCopia, copiaAnterior, deshacerImportacion, tocaCopia } from '../datos/copia.js';
 import { firebaseConfig } from '../config.js';
 import { fichas } from '../dialogos/novedades.js';
-import { panelCasa } from './casa.js';
+import { ir } from '../navegacion.js';
 import { ordenPasillos } from './lista.js';
+import { apartado, opcion } from './piezas.js';
 import { COPIAS_EN_CASA, GUIA, NOVEDADES, VERSION } from '../ayuda.js';
 
 // ---------- Importar ----------
@@ -26,7 +27,7 @@ async function proponerImportar(copia, origen) {
         h('li', {}, h('b', {}, String(copia.productos.length)), ' productos'),
         h('li', {}, h('b', {}, String(copia.compras.length)), ' compras'),
         h('li', {}, h('b', {}, String(copia.categorias.length)), ' categorías')),
-      copia.descartados > 0 && pista(`⚠️ ${plural(copia.descartados, 'registro')} del archivo no se entienden y no se importarán.`),
+      copia.descartados > 0 && pista(`${plural(copia.descartados, 'registro')} del archivo no se entienden y no se importarán.`),
       hayDatos && pista('Combinar: conserva lo que ya hay y actualiza lo que coincida. Sustituir: deja la app igual que la copia.'),
       pista('Antes se guarda cómo está todo ahora, por si quieres volver atrás.'),
       boton('primario', () => v.cerrar('combinar'), hayDatos ? 'Combinar' : 'Importar'),
@@ -40,14 +41,14 @@ async function proponerImportar(copia, origen) {
     const bien = Object.values(r).every((x) => x.copia === x.guardados);
     await avisar(
       `Productos: ${r.productos.guardados} de ${r.productos.copia}\nCompras: ${r.compras.guardados} de ${r.compras.copia}\nCategorías: ${r.categorias.guardados} de ${r.categorias.copia}\n\n${bien ? 'Está todo. Echa un vistazo antes de borrar la copia o la app antigua.' : 'Falta algo: no borres la copia ni la app antigua.'}`,
-      bien ? '✅ Importación comprobada' : '⚠️ Importación incompleta');
+      bien ? 'Importación comprobada' : 'Importación incompleta');
   } catch (e) {
     console.error(e);
     await avisar('No se han podido guardar los datos. Puede que el móvil no tenga espacio. No se ha cambiado nada.');
   }
 }
 
-function importarArchivo() {
+export function importarArchivo() {
   const entrada = h('input', { type: 'file', accept: '.json,application/json' });
   entrada.addEventListener('change', async () => {
     const archivo = entrada.files?.[0];
@@ -68,7 +69,7 @@ async function traerDeNevera() {
   let datos = null;
   try { datos = await leerNevera(); } catch (e) { console.error(e); }
   if (!datos || !datos.products.length) {
-    await avisar('En este navegador no encuentro datos de Nevera. Abre Nevera → ⚙ → «Exportar copia» y luego usa aquí «Importar copia».', 'No hay datos de Nevera');
+    await avisar('En este navegador no encuentro datos de Nevera. Abre Nevera, entra en sus opciones, toca «Exportar copia» y luego usa aquí «Importar una copia».', 'No hay datos de Nevera');
     return;
   }
   await proponerImportar(leerCopia(datos), 'Datos de Nevera en este móvil');
@@ -96,41 +97,55 @@ function moverPasillo(id, salto) {
 let protegido = null;
 navigator.storage?.persisted?.().then((si) => { protegido = si; });
 
+export function pasillos() {
+  const orden = ordenPasillos();
+  return {
+    titulo: 'Orden de los pasillos',
+    subtitulo: 'Ponlos como los recorres en tu súper. La lista saldrá así.',
+    contenido: orden.map((id, i) => h('div', { class: 'orden' },
+      h('span', {}, PASILLOS[id].nombre),
+      h('button', { type: 'button', class: '', 'aria-label': `Subir ${PASILLOS[id].nombre}`, disabled: i === 0, onclick: () => moverPasillo(id, -1) }, '↑'),
+      h('button', { type: 'button', class: '', 'aria-label': `Bajar ${PASILLOS[id].nombre}`, disabled: i === orden.length - 1, onclick: () => moverPasillo(id, 1) }, '↓'))),
+  };
+}
+
+async function exportar() {
+  await descargarCopia();
+  mensaje('Copia descargada. Guárdala fuera del móvil (Drive, correo…).');
+}
+
 export function opciones() {
   const ultima = ajuste('ultimaCopia');
   const dias = ultima ? -diasHasta(ultima) : null;
-  const orden = ordenPasillos();
   const enCasa = casaActual();
   const cuanto = `${plural(articulos().length, 'producto')} y ${plural(compras().length, 'compra')}`;
   return {
-    titulo: 'Opciones',
+    titulo: 'Ajustes',
     subtitulo: `ComprApp ${VERSION}`,
     contenido: [
-      h('section', { class: 'panel' },
-        h('h3', {}, '💾 Copia de seguridad'),
-        h('p', { class: 'texto' }, enCasa ? `Estás viendo los datos de la casa, que compartís entre todos: ${cuanto}.` : `Tus datos solo están en este dispositivo: ${cuanto}.`),
-        pista(ultima ? `Última copia: ${dias === 0 ? 'hoy' : `hace ${plural(dias, 'día')} (${corta(ultima)})`}.` : 'Todavía no has hecho ninguna copia.',
-          protegido ? ' El navegador se ha comprometido a no borrar los datos por falta de espacio.' : ''),
-        boton('primario', async () => { await descargarCopia(); mensaje('Copia descargada. Guárdala fuera del móvil (Drive, correo…).'); }, 'Exportar copia'),
-        enCasa ? pista('Dentro de una casa no se puede importar una copia ni traer los datos de Nevera: cambiaría los datos de todos. Podrás hacerlo si sales de la casa.') : [
-          boton('', importarArchivo, 'Importar copia (ComprApp o Nevera)'),
-          boton('', traerDeNevera, '🧊 Traer los datos de Nevera')],
-        copiaAnterior() && boton('enlace', volverAtras, `Deshacer la última importación (${corta(copiaAnterior().cuando.slice(0, 10))})`)),
-      firebaseConfig && panelCasa(),
-      h('section', { class: 'panel' },
-        h('h3', {}, '🌗 Aspecto'),
-        selector([['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']], ajuste('tema', 'auto'), async (t) => { await ponerAjuste('tema', t); aplicarTema(); })),
-      h('section', { class: 'panel' },
-        h('h3', {}, '🛒 Orden de los pasillos'),
-        pista('Ponlos en el orden en que recorres tu súper. La lista saldrá así.'),
-        h('div', { class: 'pasillos' }, orden.map((id, i) => h('div', {},
-          h('span', {}, `${PASILLOS[id].icono} ${PASILLOS[id].nombre}`),
-          h('button', { type: 'button', 'aria-label': `Subir ${PASILLOS[id].nombre}`, disabled: i === 0, onclick: () => moverPasillo(id, -1) }, '▲'),
-          h('button', { type: 'button', 'aria-label': `Bajar ${PASILLOS[id].nombre}`, disabled: i === orden.length - 1, onclick: () => moverPasillo(id, 1) }, '▼'))))),
-      h('section', { class: 'panel' },
-        h('h3', {}, '📖 Ayuda'),
-        boton('', () => fichas('Guía de uso', enCasa ? GUIA.map((f) => (f.titulo === '💾 Copias' ? COPIAS_EN_CASA : f)) : GUIA), 'Guía de uso'),
-        boton('', () => fichas('Novedades', NOVEDADES), 'Novedades')),
+      tocaCopia() && h('div', { class: 'pila' },
+        h('p', { class: 'ojo' }, 'Conviene hacer una copia de tus datos.'),
+        h('div', { class: 'dos' }, boton('primario', exportar, 'Hacerla'),
+          boton('', () => ponerAjuste('copiaPospuesta', sumarDias(7), { refrescar: true }), 'En una semana'))),
+      firebaseConfig && [apartado('Cuenta y casa compartida'),
+        opcion('Compartir mi casa', enCasa ? 'La gente, las invitaciones y tu cuenta' : 'Opcional: varias personas, los mismos datos', () => ir('casa'))],
+      apartado('Aspecto'),
+      selector([['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']], ajuste('tema', 'auto'), async (t) => { await ponerAjuste('tema', t); aplicarTema(); }),
+      apartado('Lista y categorías'),
+      opcion('Orden de los pasillos', 'Como los recorres en tu súper', () => ir('pasillos')),
+      opcion('Categorías', 'Ordenar, cambiar el nombre o quitar', () => ir('categorias')),
+      apartado('Copia de seguridad'),
+      h('p', { class: 'texto' }, enCasa ? `Estás viendo los datos de la casa, que compartís entre todos: ${cuanto}.` : `Tus datos solo están en este móvil: ${cuanto}.`),
+      pista(ultima ? `Última copia: ${dias === 0 ? 'hoy' : `hace ${plural(dias, 'día')} (${corta(ultima)})`}.` : 'Todavía no has hecho ninguna copia.',
+        protegido ? ' El navegador se ha comprometido a no borrar los datos por falta de espacio.' : ''),
+      opcion('Exportar una copia', 'Guárdala fuera del móvil', exportar),
+      enCasa ? pista('Dentro de una casa no se puede importar una copia ni traer los datos de Nevera: cambiaría los datos de todos. Podrás hacerlo si sales de la casa.') : [
+        opcion('Importar una copia', 'De ComprApp o de Nevera', importarArchivo),
+        opcion('Traer los datos de Nevera', 'Los lee de este móvil, sin tocarlos', traerDeNevera)],
+      copiaAnterior() && opcion('Deshacer la última importación', `Del ${corta(copiaAnterior().cuando.slice(0, 10))}`, volverAtras),
+      apartado('Ayuda'),
+      opcion('Guía de uso', '', () => fichas('Guía de uso', enCasa ? GUIA.map((f) => (f.titulo === COPIAS_EN_CASA.titulo ? COPIAS_EN_CASA : f)) : GUIA)),
+      opcion('Novedades', '', () => fichas('Novedades', NOVEDADES)),
     ],
   };
 }

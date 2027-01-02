@@ -1,15 +1,17 @@
 // Gastos: por mes o por día, en qué se va el dinero, lo tirado y cómo cambian los precios.
 
-import { h, boton, etiqueta, selector, pista } from '../util/dom.js';
-import { hacer, confirmar } from '../util/dialogo.js';
+import { h, boton, selector, pista } from '../util/dom.js';
+import { dibujo, icono } from '../util/dibujos.js';
+import { hacer, confirmar, ventana } from '../util/dialogo.js';
 import { hoy, larga, mesCorto, moverMes, nombreMes } from '../util/fechas.js';
 import { euros, plural, comparable } from '../util/texto.js';
 import * as m from '../datos/modelo.js';
 import { articulos, bajas, compras, guardar, borrar } from '../datos/estado.js';
-import { refrescar } from '../navegacion.js';
+import { ir, refrescar } from '../navegacion.js';
 import { pedirReparto } from '../dialogos/reparto.js';
 import { corregirCompra } from '../dialogos/compra.js';
-import { vacio } from './piezas.js';
+import { abrirTicket } from '../dialogos/ticket.js';
+import { apartado, miniatura, opcion, vacio } from './piezas.js';
 
 const MESES_VISIBLES = 6;
 let mes = hoy().slice(0, 7);
@@ -18,7 +20,7 @@ let dia = null;
 
 const suma = (lista, fn) => lista.reduce((t, x) => t + fn(x), 0);
 const deMes = (lista, cual) => lista.filter((x) => x.date.startsWith(cual));
-export const gastoDelMes = (cual = hoy().slice(0, 7)) => suma(deMes(compras(), cual), m.miParte);
+const gastoDelMes = (cual = hoy().slice(0, 7)) => suma(deMes(compras(), cual), m.miParte);
 
 // ---------- Gráfico ----------
 
@@ -79,7 +81,7 @@ function comparacion(total) {
   if (!anterior) return null;
   const pct = Math.round(((total - anterior) / anterior) * 100);
   const enCurso = mes === hoy().slice(0, 7) ? ' (mes sin terminar)' : '';
-  return h('span', { class: `cambio ${pct > 0 ? 'sube' : pct < 0 ? 'baja' : ''}` },
+  return h('span', { class: `${pct > 0 ? 'sube' : pct < 0 ? 'baja' : ''}` },
     `${pct > 0 ? '▲' : pct < 0 ? '▼' : '='} ${Math.abs(pct)} % frente a ${mesCorto(moverMes(mes, -1))}${enCurso}`);
 }
 
@@ -95,29 +97,14 @@ function dondeSeVa(delMes) {
       totales.set(clave, { nombre: l.name, total: (totales.get(clave)?.total ?? 0) + importe });
     }
   }
-  const primeros = [...totales.values()].sort((a, b) => b.total - a.total).slice(0, 5);
-  if (!primeros.length) return null;
-  return h('div', { class: 'ranking' }, h('h3', {}, 'Donde más gastas'), primeros.map((x) =>
-    h('div', {},
-      h('span', {}, h('span', { class: 'corta' }, x.nombre), h('b', {}, euros(x.total))),
-      h('i', { style: `width:${Math.max(2, (x.total / primeros[0].total) * 100)}%` }))));
+  return [...totales.values()].sort((a, b) => b.total - a.total).slice(0, 5);
 }
 
-function panelTirado() {
-  const lista = deMes(bajas(), mes);
-  const valor = suma(lista, (b) => (b.price ?? 0) * b.qty);
-  return h('section', { class: 'panel' },
-    h('h3', {}, '🗑️ Lo que se ha tirado'),
-    lista.length
-      ? [
-        h('p', { class: 'cifra' }, valor ? euros(valor) : plural(suma(lista, (b) => b.qty), 'unidad', 'unidades')),
-        pista([...lista].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8).map((b) => `${b.qty} × ${b.name}`).join(' · ')),
-      ]
-      : pista('Nada este mes. 👏 Cuando algo se estropee, usa «Lo he tirado» en su menú ⋯ para llevar la cuenta.'));
-}
+const linea = (nombre, detalle, valor, cual = dibujo(nombre)) => h('div', { class: 'linea' },
+  cual, h('span', {}, nombre, detalle && h('small', {}, detalle)), h('span', {}, valor));
 
 /** Productos cuyo último precio es distinto del anterior. */
-function panelPrecios() {
+function preciosCambiados() {
   const cambios = articulos()
     .filter((p) => !p.varies) // a peso, pagar más puede ser solo llevar más
     .map((p) => {
@@ -129,15 +116,30 @@ function panelPrecios() {
     .filter((c) => c && c.pct !== 0)
     .sort((a, b) => b.ultimo.date.localeCompare(a.ultimo.date))
     .slice(0, 6);
-  if (!cambios.length) return null;
-  return h('section', { class: 'panel' },
-    h('h3', {}, '🏷️ Precios que han cambiado'),
-    cambios.map(({ p, ultimo, previo, pct }) => h('div', { class: 'linea' },
-      h('span', {}, p.name),
-      h('span', {}, `${euros(previo.price)} → ${euros(ultimo.price)} `, h('b', { class: pct > 0 ? 'sube' : 'baja' }, `${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`)))));
+  return cambios;
 }
 
-// ---------- Detalle ----------
+/** En qué se va el dinero del mes, lo que se ha tirado y los precios que han cambiado. */
+export function detalle() {
+  const delMes = deMes(compras(), mes);
+  const primeros = dondeSeVa(delMes);
+  const tirado = deMes(bajas(), mes).sort((a, b) => b.date.localeCompare(a.date));
+  const valor = suma(tirado, (b) => (b.price ?? 0) * b.qty);
+  const cambios = preciosCambiados();
+  return {
+    titulo: 'En qué se va',
+    subtitulo: `${nombreMes(mes)}: ${plural(delMes.length, 'compra')}${delMes.length ? `, ${euros(suma(delMes, m.miParte) / delMes.length)} de media` : ''}.`,
+    contenido: [
+      primeros.length > 0 && [apartado('Donde más gastas'), primeros.map((x) => linea(x.nombre, '', euros(x.total)))],
+      apartado(`Lo que se ha tirado${valor ? `, ${euros(valor)}` : ''}`),
+      tirado.length ? tirado.slice(0, 20).map((b) => linea(b.name, '', `×${b.qty}`)) : vacio('Nada este mes. Cuando algo se estropee, usa «Lo he tirado» en el producto para llevar la cuenta.'),
+      cambios.length > 0 && [apartado('Precios que han cambiado'), cambios.map(({ p, ultimo, previo, pct }) =>
+        linea(p.name, `antes ${euros(previo.price)}`, [`${euros(ultimo.price)} `, h('b', { class: pct > 0 ? 'sube' : 'baja' }, `${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`)], miniatura(p)))],
+    ],
+  };
+}
+
+// ---------- Compras ----------
 
 function cambiarReparto(c) {
   const { name, split, mine, ...resto } = c;
@@ -152,53 +154,60 @@ async function eliminarCompra(c) {
   await hacer([borrar('compras', c.id)], 'Compra eliminada');
 }
 
-function tarjetaCompra(c) {
+const nombreDe = (c) => c.name ?? 'Compra';
+
+function verCompra(c) {
   const total = m.totalCompra(c);
   const mia = m.miParte(c);
+  const y = (fn) => () => { v.cerrar(); fn(c); };
+  const v = ventana({
+    titulo: nombreDe(c),
+    cuerpo: h('div', { class: 'pila' },
+      pista(larga(c.date)),
+      h('div', {},
+        c.lines.map((l) => linea(l.name, l.discount ? 'Descuento' : `${l.qty}${l.units > 1 ? `, trae ${l.units}` : ''}`,
+          l.price === undefined ? 'sin precio' : euros(m.importeLinea(l)), l.discount ? icono('moneda') : dibujo(l.name))),
+        h('div', { class: 'linea' }, h('b', {}, 'Total'), h('b', {}, euros(total))),
+        mia !== total && h('div', { class: 'linea' }, h('b', {}, 'Tu parte'), h('b', {}, euros(mia))))),
+    pie: [boton('', y(corregirCompra), 'Corregir'), boton('', y(cambiarReparto), 'Repartir'), boton('peligro', y(eliminarCompra), 'Eliminar')],
+  });
+}
+
+function filaCompra(c) {
   const sinPrecio = c.lines.filter((l) => l.price === undefined).length;
-  return h('details', { class: 'compra panel' },
-    h('summary', {},
-      h('span', {},
-        h('strong', {}, c.name ?? (c.source === 'ticket' ? 'Ticket' : 'Compra')),
-        h('span', { class: 'etqs' },
-          etiqueta(larga(c.date)), etiqueta(plural(c.lines.length, 'línea')),
-          mia !== total && etiqueta('Tu parte', 'verde'),
-          sinPrecio > 0 && etiqueta(`${sinPrecio} sin precio`, 'ambar'))),
-      h('b', {}, euros(mia))),
-    mia !== total && pista(`Total ${euros(total)} · tu parte ${euros(mia)}`),
-    c.lines.map((l) => h('div', { class: 'linea' },
-      h('span', {}, l.discount ? `💸 ${l.name}` : `${l.qty} × ${l.name}${l.units > 1 ? ` (trae ${l.units})` : ''}`),
-      h('span', {}, l.price === undefined ? 'sin precio' : euros(m.importeLinea(l))))),
-    h('div', { class: 'herramientas llenas' },
-      boton('', () => corregirCompra(c), '✏️ Corregir'),
-      boton('', () => cambiarReparto(c), '🏷️ Reparto'),
-      boton('', () => eliminarCompra(c), '🗑️ Eliminar')));
+  return opcion(nombreDe(c), [
+    larga(c.date), plural(c.lines.length, 'línea'),
+    m.miParte(c) !== m.totalCompra(c) && 'tu parte', sinPrecio > 0 && `${sinPrecio} sin precio`,
+  ].filter(Boolean).join(', '), () => verCompra(c), { dibujo: 'ticket', valor: euros(m.miParte(c)) });
 }
 
 export function gastos() {
+  if (!compras().length && !bajas().length) {
+    return {
+      titulo: 'Gastos',
+      contenido: [
+        vacio('Aquí verás cuánto llevas gastado en el súper. Se apunta solo al meter un ticket o al terminar una compra.'),
+        boton('primario', abrirTicket, 'Meter un ticket')],
+    };
+  }
   if (vista === 'dias' && dia && !dia.startsWith(mes)) dia = null;
   const delMes = deMes(compras(), mes);
-  const total = suma(delMes, m.miParte);
-  const detalle = delMes
+  const visibles = delMes
     .filter((c) => vista !== 'dias' || !dia || c.date === dia)
     .sort((a, b) => b.date.localeCompare(a.date));
+  const total = suma(delMes, m.miParte);
   return {
     titulo: 'Gastos',
-    subtitulo: `Este mes: ${euros(gastoDelMes())}`,
     contenido: [
-      h('section', { class: 'panel' },
-        selector([['meses', 'Meses'], ['dias', 'Días']], vista, (v) => { vista = v; dia = null; refrescar(); }),
-        selectorMes(),
-        vista === 'meses' ? graficoMeses() : graficoDias(),
-        h('div', {}, h('p', { class: 'cifra' }, euros(total)), comparacion(total)),
-        delMes.length > 0 && h('div', { class: 'etqs' },
-          etiqueta(plural(delMes.length, 'compra')), etiqueta(`Media de ${euros(total / delMes.length)}`)),
-        dondeSeVa(delMes)),
-      panelTirado(),
-      panelPrecios(),
-      h('h3', { class: 'pasillo' }, vista === 'dias' && dia ? larga(dia) : 'Compras del mes'),
-      detalle.map(tarjetaCompra),
-      !detalle.length && vacio(compras().length ? 'No hay compras en estas fechas.' : 'Aún no hay compras. Se apuntan al terminar una compra o al importar un ticket.', 'corto'),
+      selectorMes(),
+      h('p', { class: 'cifra' }, euros(total)),
+      h('p', { class: 'cambio' }, comparacion(total) ?? plural(delMes.length, 'compra')),
+      selector([['meses', 'Por meses'], ['dias', 'Por días']], vista, (v) => { vista = v; dia = null; refrescar(); }),
+      vista === 'meses' ? graficoMeses() : graficoDias(),
+      opcion('En qué se va el dinero', 'Lo que más gastas, lo tirado y los precios que cambian', () => ir('detalle')),
+      apartado(vista === 'dias' && dia ? larga(dia) : 'Compras del mes'),
+      visibles.map(filaCompra),
+      !visibles.length && vacio('No hay compras en estas fechas.'),
     ],
   };
 }

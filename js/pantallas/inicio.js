@@ -1,161 +1,118 @@
-// Pantalla de inicio: la cocina ilustrada con sus cuatro muebles giratorios.
+// Pantalla de inicio: la cocina, ajustada al alto del móvil.
 
-import { h, boton, deMarcado } from '../util/dom.js';
-import { euros, porNombre, simple } from '../util/texto.js';
+import { h, boton, deMarcado, trazo } from '../util/dom.js';
 import * as m from '../datos/modelo.js';
-import { articulos, productos, ponerAjuste } from '../datos/estado.js';
-import { sumarDias } from '../util/fechas.js';
-import { tocaCopia, descargarCopia } from '../datos/copia.js';
-import { comida, diasDe } from '../servicios/ia.js';
-import { ir } from '../navegacion.js';
-import { abrirEscanear } from '../dialogos/escanear.js';
-import { DECORADO, ESCENA } from './cocina-dibujo.js';
-import { gastoDelMes } from './gastos.js';
-import { tarjeta, vacio } from './piezas.js';
+import { ajuste, alCambiar, articulos, casaActual, ponerAjuste, productos } from '../datos/estado.js';
+import { tocaCopia } from '../datos/copia.js';
+import { alCambiarSincro, cuantosQuedan } from '../servicios/sincro.js';
+import { ir, pantallaActual } from '../navegacion.js';
+import { BOLSA, COCINILLA, DESPENSERO, HOGAR, LAMPARA, PLANTA, RELOJ } from './cocina-dibujo.js';
+import { aplicarTema } from './opciones.js';
+import { cuando } from './piezas.js';
 
-const GIRO = 52; // grados entre mueble y mueble
-const MUEBLES = [
-  { pantalla: 'nevera', nombre: 'Nevera', sub: 'frescos y congelados', color: '#2dd4bf' },
-  { pantalla: 'despensa', nombre: 'Despensa', sub: 'secos y conservas', color: '#fbbf24' },
-  { pantalla: 'hogar', nombre: 'Hogar', sub: 'limpieza y baño', color: '#818cf8' },
-  { pantalla: 'receta', nombre: 'Receta', sub: 'ideas con lo que caduca', color: '#fb923c' },
-];
+const cuentas = Object.fromEntries([...m.ORDEN_SITIOS, 'total', 'caducan', 'comprar'].map((id) => [id, h('span')]));
+const punto = h('i', { class: 'aviso-punto', hidden: true });
+const nota = h('button', { type: 'button' });
+const faltanEnviar = boton('sin-enviar', () => ir('casa'));
+faltanEnviar.hidden = true;
 
-const buscador = h('input', { type: 'search', placeholder: 'Buscar…', 'aria-label': 'Buscar producto', autocomplete: 'off', oninput: () => pintarResultados() });
-const resultados = h('div', { id: 'resultados', hidden: true });
-const fecha = h('small');
-const aviso = h('div', { class: 'aviso-copia', hidden: true });
-const inicio = h('section', { id: 'home' },
-  h('div', { class: 'htop' },
-    h('div', { class: 'ttl' }, fecha, h('h1', {}, 'Tu casa')),
-    h('label', { class: 'hsearch' }, h('span', { 'aria-hidden': 'true' }, '🔍'), buscador),
-    h('button', { type: 'button', class: 'cuadrado', 'aria-label': 'Opciones', onclick: () => ir('opciones') }, '⚙')),
-  aviso,
-  deMarcado(ESCENA));
-export const pantallaInicio = h('div', { id: 'inicio' },
-  h('div', { id: 'decor', 'aria-hidden': 'true' }, deMarcado(DECORADO)), inicio, resultados);
-
-const $ = (id) => inicio.querySelector(`#${id}`);
-const poner = (id, texto) => { $(id).textContent = texto; };
-
-// ---------- Resultados del buscador ----------
-
-function pintarResultados() {
-  const buscado = simple(buscador.value);
-  resultados.hidden = !buscado;
-  if (!buscado) return resultados.replaceChildren();
-  const lista = articulos().filter((p) => simple(p.name).includes(buscado)).sort(porNombre).slice(0, 20);
-  return resultados.replaceChildren(...(lista.length ? lista.map((p) => tarjeta(p, { conSitio: true })) : [vacio('Ningún producto coincide.', 'corto')]));
-}
-document.addEventListener('pointerdown', (e) => {
-  if (resultados.hidden || e.target.closest('#resultados, .hsearch, dialog, #mensaje')) return;
-  buscador.value = '';
-  pintarResultados();
-});
-
-// ---------- Carrusel ----------
-
-let angulo = 0;
-let numeros = MUEBLES.map(() => []);
-const delante = () => Math.max(0, Math.min(MUEBLES.length - 1, Math.round(-angulo / GIRO)));
-
-function girar(animar) {
-  const anillo = $('hRing');
-  const i = delante();
-  const mueble = MUEBLES[i];
-  anillo.style.transition = animar ? 'transform .5s cubic-bezier(.2,.8,.2,1)' : 'none';
-  anillo.style.setProperty('--a', `${angulo}deg`);
-  inicio.querySelectorAll('.pod').forEach((p, j) => { p.style.opacity = j === i ? '1' : '.6'; });
-  inicio.querySelectorAll('#hDots i').forEach((p, j) => p.classList.toggle('on', j === i));
-  inicio.style.setProperty('--accent', mueble.color);
-  poner('hName', mueble.nombre);
-  poner('hSub', mueble.sub);
-  poner('hGo', mueble.pantalla === 'receta' ? 'Cocinar con lo que caduca →' : `Abrir ${mueble.nombre} →`);
-  $('hNums').replaceChildren(...numeros[i].map(([n, texto, malo]) => h('div', { class: malo && n > 0 ? 'bad' : '' }, h('b', {}, String(n)), texto)));
+/** Abre la puerta y entra. */
+function entrar(sitio, mueble) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return ir(sitio);
+  mueble.classList.add('abre');
+  return setTimeout(() => { if (pantallaActual() === 'inicio') ir(sitio); }, 260);
 }
 
-function irAMueble(i) {
-  angulo = -i * GIRO;
-  girar(true);
+const puerta = (sitio) => h('button', { type: 'button', class: 'puerta', onclick: (e) => entrar(sitio, e.currentTarget.parentNode) },
+  h('b', {}, m.SITIOS[sitio].nombre), h('small', {}, cuentas[sitio]));
+const mueble = (sitio, clase, ...dibujo) => h('button', { type: 'button', class: clase, onclick: (e) => entrar(sitio, e.currentTarget) },
+  dibujo, h('span', { class: 'et' }, `${m.SITIOS[sitio].nombre}, `, cuentas[sitio]));
+const contador = (id, cual, texto, pantalla) => h('button', { type: 'button', onclick: () => ir(pantalla) },
+  h('span', { class: `dib ${id}` }, deMarcado(cual), h('b', {}, cuentas[id])), h('span', {}, texto));
+
+const oscuro = () => { const t = ajuste('tema', 'auto'); return t === 'oscuro' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); };
+async function cambiarLuz() {
+  await ponerAjuste('tema', oscuro() ? 'claro' : 'oscuro');
+  aplicarTema();
 }
 
-function prepararCarrusel() {
-  const escena = $('hScene');
-  let origen = null;
-  let arrastrado = false;
-  escena.addEventListener('pointerdown', (e) => { origen = { x: e.clientX, angulo }; arrastrado = false; });
-  window.addEventListener('pointermove', (e) => {
-    if (!origen) return;
-    const d = e.clientX - origen.x;
-    if (Math.abs(d) > 5) arrastrado = true;
-    const tope = -(MUEBLES.length - 1) * GIRO;
-    angulo = Math.max(tope - 12, Math.min(12, origen.angulo + d * 0.5));
-    girar(false);
-  });
-  const soltar = () => {
-    if (!origen) return;
-    origen = null;
-    irAMueble(delante());
-  };
-  window.addEventListener('pointerup', soltar);
-  window.addEventListener('pointercancel', soltar);
-  inicio.querySelectorAll('.pod').forEach((pod, i) => {
-    pod.addEventListener('click', () => {
-      if (arrastrado) return;
-      if (delante() === i) ir(MUEBLES[i].pantalla);
-      else irAMueble(i);
-    });
-  });
-  inicio.querySelectorAll('#hDots i').forEach((punto, i) => punto.addEventListener('click', () => irAMueble(i)));
-  $('hGo').addEventListener('click', () => ir(MUEBLES[delante()].pantalla));
-  inicio.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => ir(b.dataset.go)));
-  $('hScan').addEventListener('click', abrirEscanear);
+const ajustes = h('button', { type: 'button', 'aria-label': 'Ajustes', onclick: () => ir('opciones') },
+  trazo('<path d="M3 7h10M19 7h2M3 17h2M11 17h10"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>'), punto);
+export const pantallaInicio = h('div', { id: 'inicio' }, h('div', { class: 'cocina' },
+  h('div', { class: 'suelo' }),
+  h('div', { class: 'arr' },
+    h('button', { type: 'button', onclick: () => ir('buscar') }, trazo('<circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l5 5"/>'), 'Buscar en casa'), ajustes),
+  h('div', { class: 'bal' },
+    contador('total', DESPENSERO, 'en casa', 'todo'),
+    contador('caducan', RELOJ, 'caducan', 'caducan'),
+    contador('comprar', BOLSA, 'por comprar', 'lista'),
+    h('button', { type: 'button', class: 'luz', 'aria-label': 'Encender o apagar la luz', onclick: cambiarLuz }, deMarcado(LAMPARA))),
+  h('div', { class: 'nev' },
+    h('div', { class: 'hueco' }, puerta('congelador'), faltanEnviar),
+    h('div', { class: 'hueco' }, puerta('nevera'), nota)),
+  mueble('despensa', 'desp', h('span', { class: 'fondo' }), h('span', { class: 'hoja izq' }), h('span', { class: 'hoja der' })),
+  mueble('hogar', 'hog', deMarcado(HOGAR)),
+  h('button', { type: 'button', class: 'coc', onclick: () => ir('receta') }, deMarcado(COCINILLA), h('span', { class: 'et' }, 'Cocinar')),
+  deMarcado(PLANTA)));
+
+// ---------- La nota de la nevera ----------
+
+let urgentes = [];
+const cabe = () => nota.offsetTop + nota.offsetHeight <= nota.parentNode.offsetHeight - 8;
+
+/** Lo primero que hay que gastar. Si no cabe todo, dice cuántos más hay. */
+function ajustarNota() {
+  if (pantallaInicio.hidden) return;
+  const vacia = !articulos().length;
+  nota.className = `papelito ${vacia ? 'vacia' : ''}`;
+  nota.onclick = () => ir(vacia ? 'anadir' : 'caducan');
+  if (vacia) {
+    const texto = h('span', {}, 'Mete tu última compra y se llena sola.');
+    nota.replaceChildren(h('b', {}, 'Tu cocina está vacía'), texto, h('i', {}, 'Empezar'));
+    texto.hidden = !cabe();
+    return;
+  }
+  for (let n = Math.min(4, urgentes.length); n >= 0; n--) {
+    nota.replaceChildren(h('b', {}, urgentes.length ? 'Gasta primero' : 'Nada urgente'),
+      ...urgentes.slice(0, n).map(({ p, fecha }) => h('span', {}, h('u', {}, p.name.split(' ')[0]), h('i', {}, cuando(fecha)))),
+      ...(urgentes.length > n ? [h('span', {}, `y ${urgentes.length - n} más`)] : []));
+    if (cabe()) return;
+  }
 }
-prepararCarrusel();
+new ResizeObserver(ajustarNota).observe(pantallaInicio);
+document.fonts.ready.then(ajustarNota);
+
+// ---------- Cambios de la casa sin enviar ----------
+
+const ESPERA_MS = 2000; // lo normal es que salgan enseguida: no hace falta avisar
+let reloj;
+function mirarEnvios() {
+  clearTimeout(reloj);
+  reloj = setTimeout(async () => {
+    const n = casaActual() ? await cuantosQuedan() : 0;
+    faltanEnviar.hidden = !n;
+    faltanEnviar.textContent = `${n} sin enviar`;
+  }, ESPERA_MS);
+}
+alCambiarSincro(mirarEnvios);
+alCambiar(mirarEnvios);
 
 // ---------- Datos ----------
 
 export function pintarInicio() {
   const todos = articulos();
   const enCasa = todos.filter((p) => p.quantity > 0 && !p.unplaced);
-  const nuevos = todos.filter((p) => p.unplaced).length;
-  const lista = productos().filter(m.enLista);
-  const pendientes = lista.filter((p) => !p.ticked);
   const caduca = m.caducanPronto(todos);
-  const en = (...sitios) => enCasa.filter((p) => sitios.includes(p.location));
-  const abiertos = (...sitios) => en(...sitios).reduce((t, p) => t + p.opened.length, 0);
-  const poco = (sitio) => en(sitio).filter(m.pocoStock).length;
-  const caducaEn = (...sitios) => caduca.abiertos.filter((x) => sitios.includes(x.p.location)).length + caduca.cerrados.filter((p) => sitios.includes(p.location)).length;
-  const comible = comida(todos);
-
-  const hoy = new Date();
-  fecha.textContent = hoy.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' }).replace('.', '');
-  poner('hTotal', enCasa.length);
-  poner('hSoon', caduca.total);
-  poner('hBuy', pendientes.length);
-  poner('hNewN', nuevos);
-  $('hNew').hidden = !nuevos;
-
-  numeros = [
-    [[en('nevera').length, 'en nevera'], [abiertos('nevera'), 'abiertos'], [en('congelador').length, 'congelados'], [caducaEn('nevera'), 'caducan', true]],
-    [[en('despensa').length, 'productos'], [poco('despensa'), 'poco stock', true], [abiertos('despensa'), 'abiertos'], [caducaEn('despensa'), 'caducan', true]],
-    [[en('hogar').length, 'productos'], [poco('hogar'), 'poco stock', true], [pendientes.filter((p) => !p.freeText && p.location === 'hogar').length, 'en lista']],
-    [[caduca.total, 'caducan', true], [comible.filter((p) => diasDe(p) !== null).length, 'con fecha'], [comible.length, 'en total']],
-  ];
-  [caducaEn('nevera'), caducaEn('despensa') + poco('despensa'), poco('hogar'), caduca.total].forEach((n, i) => {
-    $(`hB${i}`).hidden = !n;
-    poner(`hB${i}`, n);
-  });
-  $('hShopN').hidden = !pendientes.length;
-  poner('hShopN', pendientes.length);
-  poner('hShopT', pendientes.length ? euros(pendientes.reduce((t, p) => t + m.importeEstimado(p, m.cantidadLista(p)), 0)) : '\u00a0');
-  poner('hSpend', euros(gastoDelMes()));
-
-  aviso.hidden = !tocaCopia();
-  aviso.replaceChildren(
-    h('span', {}, '💾 Conviene hacer una copia de tus datos.'),
-    boton('', () => descargarCopia(), 'Hacerla'),
-    h('button', { type: 'button', 'aria-label': 'Recordármelo en una semana', onclick: () => ponerAjuste('copiaPospuesta', sumarDias(7), { refrescar: true }) }, 'Luego'));
-  girar(true);
-  pintarResultados();
+  for (const s of m.ORDEN_SITIOS) cuentas[s].textContent = enCasa.filter((p) => p.location === s).length;
+  cuentas.total.textContent = enCasa.length;
+  cuentas.caducan.textContent = caduca.total;
+  cuentas.comprar.textContent = productos().filter((p) => m.enLista(p) && !p.ticked).length;
+  // Un producto abierto y además con unidades cerradas sale una sola vez, con su primera fecha.
+  urgentes = [...new Set([...caduca.abiertos.map((x) => x.p), ...caduca.cerrados])]
+    .map((p) => ({ p, fecha: m.primeraCaducidad(p) }))
+    .sort((a, b) => a.fecha.expiry.localeCompare(b.fecha.expiry));
+  punto.hidden = !tocaCopia();
+  ajustes.setAttribute('aria-label', punto.hidden ? 'Ajustes' : 'Ajustes. Conviene hacer una copia');
+  pantallaInicio.querySelectorAll('.abre').forEach((x) => x.classList.remove('abre'));
+  ajustarNota();
 }

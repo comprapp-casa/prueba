@@ -1,7 +1,7 @@
 // Lo que se puede hacer con un producto. Cada acción guarda, avisa y se puede deshacer.
 
 import { hoy, corta, errorCaducidad, errorDias, textoQuedan } from './util/fechas.js';
-import { euros, MAX_UNIDADES, mismoNombre, plural, simple } from './util/texto.js';
+import { euros, mismoNombre, plural, simple } from './util/texto.js';
 import { hacer, mensaje, preguntar, confirmar } from './util/dialogo.js';
 import * as m from './datos/modelo.js';
 import {
@@ -118,7 +118,7 @@ export function cambiarNivel(visto, nivel, unidad) {
   const p = vigente(visto);
   if (!p) return null;
   const nuevo = unidad ? m.nivelAbierto(p, unidad, nivel) : { ...p, level: nivel };
-  return hacer([guardarProducto(nuevo)]);
+  return hacer([guardarProducto(nuevo)], `${p.name}: ${m.textoNivel(nivel, !!p.bulk && !unidad).toLowerCase()}`);
 }
 
 export async function eliminar(p) {
@@ -173,12 +173,6 @@ export function quitarDeLista(visto) {
 
 export const alternarLista = (p) => (m.enLista(p) ? quitarDeLista(p) : ponerEnLista(p));
 export const tachar = (p) => hacer([guardarProducto({ ...p, ticked: !p.ticked })]);
-
-export function cambiarCantidadLista(p, d) {
-  const n = m.cantidadLista(p);
-  if (d > 0 && n >= MAX_UNIDADES) return mensaje(`Como mucho, ${MAX_UNIDADES} unidades.`);
-  return hacer([guardarProducto({ ...p, listQty: Math.max(1, n + d) })]);
-}
 
 /** Añade [{ name, qty? }] a la lista: usa el producto que ya se llame así o lo apunta como texto. */
 export function apuntar(apuntes) {

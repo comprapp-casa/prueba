@@ -265,12 +265,15 @@ export const tieneCodigo = (p, codigo) => p.codes.some((c) => c.code === codigo)
 export const esElMismo = (a, b) =>
   comparable(a.name) === comparable(b.name) || a.codes.some((c) => tieneCodigo(b, c.code));
 
+/** Con drawing se ve el dibujo aunque haya foto. Si falta, la foto. */
+export const conFoto = (p) => !!p.image && !p.drawing;
+
 /** Copia de un producto para tenerlo también en otro sitio, sin unidades. */
 export function gemelo(p, sitio) {
-  const { name, image, codes, price, min, ideal, essential, priceUnits, typicalDays, typicalFor = typicalDays && p.location, buySite, openDays, bulk, category, section, aliases, packs, varies } = p;
+  const { name, image, drawing, codes, price, min, ideal, essential, priceUnits, typicalDays, typicalFor = typicalDays && p.location, buySite, openDays, bulk, category, section, aliases, packs, varies } = p;
   return producto({
     id: nuevoId(), location: sitio, quantity: 0,
-    name, image, codes, price, min, ideal, essential, priceUnits, typicalDays, typicalFor, buySite, openDays, bulk, category, section, aliases, packs, varies,
+    name, image, drawing, codes, price, min, ideal, essential, priceUnits, typicalDays, typicalFor, buySite, openDays, bulk, category, section, aliases, packs, varies,
   });
 }
 

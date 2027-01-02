@@ -7,6 +7,6 @@
 }
 .franja a { font-weight: 600; letter-spacing: 0; color: inherit; }
 body { padding-top: var(--franja); }
-header { top: var(--franja); padding-top: 12px; }
+header { padding-top: 12px; }
 /* Las ventanas tapan la franja: lo dicen ellas. */
 .v-cabeza h2::after { content: ' · PRUEBA'; color: light-dark(#a3174f, #ff8fb8); }

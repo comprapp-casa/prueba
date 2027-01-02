@@ -16,7 +16,7 @@ export function filaDescuento(l, { alCambiar, alQuitar }) {
     h('div', { class: 'con-boton' },
       h('input', { value: l.name, placeholder: 'Descuento', 'aria-label': 'Nombre del descuento', oninput: (e) => { l.name = e.target.value; alCambiar(); } }),
       boton('quitar', () => { el.remove(); alQuitar(); }, '✕')),
-    h('label', {}, '💸 Se resta (€)', conAviso(h('input', {
+    h('label', {}, 'Se resta (€)', conAviso(h('input', {
       inputMode: 'decimal', placeholder: '0,00', value: l.price === undefined ? '' : enCampo(-l.price),
       oninput: (e) => { const n = aNumero(e.target.value); l.price = n ? -n : undefined; alCambiar(); },
     }), (x) => errorPrecio(x, -(l.original?.price ?? 0)))));
@@ -32,14 +32,14 @@ export function filaDescuento(l, { alCambiar, alQuitar }) {
  */
 export function camposLinea(l, { alCambiar, precioAnterior = () => undefined }) {
   const resultado = pista();
-  const aviso = h('p', { class: 'aviso-precio', hidden: true });
+  const aviso = h('p', { class: 'ojo', hidden: true });
   function pintar() {
     const unidad = l.trae && precioUnidad(l.price, l.trae);
     resultado.hidden = !(l.trae > 1);
     resultado.textContent = `= ${plural(l.qty * l.trae, 'unidad', 'unidades')}${unidad === undefined ? '' : ` a ${euros(unidad)}`}`;
     const antes = precioAnterior();
     aviso.hidden = !precioRaro(antes, unidad);
-    if (!aviso.hidden) aviso.textContent = `⚠️ Sale a ${euros(unidad)} la unidad y la última vez fue ${euros(antes)}. ¿Es un pack? Revisa «Trae» y el precio.`;
+    if (!aviso.hidden) aviso.textContent = `Sale a ${euros(unidad)} la unidad y la última vez fue ${euros(antes)}. ¿Es un pack? Revisa «Trae» y el precio.`;
   }
   const { qty = 0, units = 1, price = 0 } = l.original ?? {};
   const campo = (texto, valor, atributos, leer, error) => h('label', {}, texto,

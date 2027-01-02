@@ -1,15 +1,17 @@
 // Formulario para añadir o editar un producto.
 
 import { h, boton, campoNumero, conAviso, selector, pista } from '../util/dom.js';
+import { dibujo } from '../util/dibujos.js';
 import { ventana, avisar, camposBien, confirmar, elegir, hacer } from '../util/dialogo.js';
 import { corta, errorCaducidad, errorDias, sumarDias, textoQuedan } from '../util/fechas.js';
-import { comparable, enCampo, enteroDe, errorPrecio, errorUnidades, euros, parecidos, precioDeCampo, simple } from '../util/texto.js';
+import { comparable, enCampo, errorPrecio, euros, parecidos, precioDeCampo, simple } from '../util/texto.js';
 import * as m from '../datos/modelo.js';
-import { diasQueDura, fiabilidad } from '../datos/caducidades.js';
-import { emojiDe, pasilloDe, PASILLOS, ORDEN_PASILLOS } from '../datos/clasificar.js';
-import { articulos, categorias, compras, guardar as guardarEn, loAnterior } from '../datos/estado.js';
-import { sumarUnidades, eliminar } from '../acciones.js';
-import { pantallaActual } from '../navegacion.js';
+import { diasQueDura, fiabilidad, textoLote } from '../datos/caducidades.js';
+import { pasilloDe, PASILLOS, ORDEN_PASILLOS } from '../datos/clasificar.js';
+import { alCambiar, articulos, buscarProducto, categorias, compras, guardar as guardarEn, loAnterior } from '../datos/estado.js';
+import * as acciones from '../acciones.js';
+import { alSoltar, pantallaActual } from '../navegacion.js';
+import { abrirMover, CON_ARTICULO } from './mover.js';
 import { elegirFoto, fotoDeProducto, traerFoto } from '../servicios/fotos.js';
 import { escanear } from '../servicios/escaner.js';
 import { leerCodigo } from '../servicios/codigos.js';
@@ -36,7 +38,7 @@ async function elegirCategoria(sitio) {
     const buscado = simple(entrada.value);
     const visibles = todas.filter((c) => simple(c).includes(buscado));
     lista.replaceChildren(
-      ...(buscado && !todas.some((c) => simple(c) === buscado) ? [boton('fila-elegir', () => v.cerrar(entrada.value.trim()), `＋ Crear «${entrada.value.trim()}»`)] : []),
+      ...(buscado && !todas.some((c) => simple(c) === buscado) ? [boton('fila-elegir', () => v.cerrar(entrada.value.trim()), `Crear «${entrada.value.trim()}»`)] : []),
       ...visibles.map((c) => boton('fila-elegir', () => v.cerrar(c), c)));
     if (!lista.children.length) lista.append(pista('Aún no hay categorías. Escribe un nombre para crear la primera.'));
   }
@@ -44,11 +46,53 @@ async function elegirCategoria(sitio) {
   return (await v.cerrado) ?? null;
 }
 
+// La ficha abierta se pone al día cuando cambian los datos, salvo que tenga algo sin guardar.
+let ponerAlDia = null;
+alCambiar(() => alSoltar(() => ponerAlDia?.()));
+
+const filaNumero = (texto, campo, detalle) => h('div', { class: 'campo-fila' }, h('span', {}, texto, detalle && h('small', {}, detalle)), campo.el);
+const desplegable = (id, titulo, resumen, ...contenido) => h('details', { 'data-id': id },
+  h('summary', {}, h('span', {}, titulo), resumen && h('small', {}, resumen)), h('div', { class: 'pila' }, contenido));
+
+/** Cuánto queda y hasta cuándo, en una línea. */
+function comoEsta(p) {
+  const fecha = m.primeraCaducidad(p);
+  const sitio = p.unplaced ? 'por ubicar' : `en ${CON_ARTICULO[p.location]}`;
+  return `${p.quantity ? `${p.quantity === 1 ? 'Queda' : 'Quedan'} ${p.quantity}` : 'No queda'} ${sitio}${fecha ? `. ${fecha.opened ? `Abierto. ${textoQuedan(fecha.expiry)}` : textoLote(p, fecha, m.DIAS_PRONTO)}` : ''}`;
+}
+
+/** Lo de un toque: se guarda al momento y se puede deshacer. */
+function rapidos(p) {
+  const cerradas = m.cerradas(p);
+  const conFecha = !m.sinCaducidad(p.location);
+  const fila = (...botones) => h('div', { class: 'rapidos rap' }, botones.filter(Boolean).map(([texto, fn]) => boton('', fn, texto)));
+  return [
+    fila(
+      p.quantity > 0 && ['Gastar 1', () => acciones.gastarUnidades(p, 1, { abiertasPrimero: true })],
+      [p.quantity ? 'Añadir 1' : 'He comprado 1', () => acciones.sumarUnidades(p)],
+      [m.enLista(p) ? 'Quitar de la lista' : 'A la lista', () => acciones.alternarLista(p)],
+      cerradas > 0 && conFecha && ['Abrir uno', () => acciones.abrirUnidad(p)],
+      cerradas > 0 && ['Mover', () => abrirMover(p)],
+      cerradas > 0 && ['Lo he tirado', () => acciones.tirar(p)]),
+    p.opened.map((u) => h('section', { class: 'abierto' },
+      h('h3', {}, `Abierto el ${corta(u.openedAt)}. ${textoQuedan(u.expiry)}`),
+      h('div', { class: 'rap' }, selector(m.NIVELES.map((n) => [n, m.textoNivel(n)]), u.level ?? 'lleno', (n) => acciones.cambiarNivel(p, n, u))),
+      fila(
+        ['Gastado', () => acciones.terminarAbierto(p, u)],
+        ['Volver a cerrar', () => acciones.cerrarAbierto(p, u)],
+        p.location === 'despensa' && ['A la nevera', () => acciones.abiertoALaNevera(p, u)],
+        ['Lo he tirado', () => acciones.tirar(p, u)]))),
+    cerradas > 0 && m.llevaNivel(p) && h('section', { class: 'abierto' }, h('h3', {}, 'Cuánto queda'),
+      h('div', { class: 'rap' }, selector(m.NIVELES.map((n) => [n, m.textoNivel(n, !!p.bulk)]), p.level ?? 'lleno', (n) => acciones.cambiarNivel(p, n)))),
+  ];
+}
+
 /**
  * Abre el formulario. Con un producto, lo edita; con null, crea uno nuevo.
  * borrador: datos ya conocidos del nuevo (sitio, código, nombre, foto...).
+ * en: la ventana ya abierta que hay que volver a rellenar.
  */
-export function abrirFormulario(original, borrador = {}) {
+export function abrirFormulario(original, borrador = {}, en = null) {
   const pantalla = pantallaActual();
   const p = original ?? m.producto({
     id: m.nuevoId(), name: '', quantity: 1, min: 0,
@@ -59,6 +103,7 @@ export function abrirFormulario(original, borrador = {}) {
   let sitio = p.location;
   let categoria = p.category ?? '';
   let foto = p.image;
+  let dibujado = p.drawing; // aunque haya foto, se ve el dibujo
   let lotes = p.lots.map((l) => ({ ...l }));
   let abiertos = [...p.opened];
   let codigos = [...p.codes];
@@ -68,28 +113,40 @@ export function abrirFormulario(original, borrador = {}) {
   // ---------- Nombre y foto ----------
   const nombre = h('input', { class: 'grande', value: p.name, placeholder: 'Nombre', 'aria-label': 'Nombre del producto', autocomplete: 'off', required: true, list: 'nombres', oninput: () => pintarNombre() });
   const similares = pista();
-  const avatar = h('button', { type: 'button', class: 'avatar', 'aria-label': 'Cambiar la foto', onclick: cambiarFoto });
+  const avatar = h('button', { type: 'button', class: 'avatar neutro', 'aria-label': 'Cambiar la foto', onclick: cambiarFoto });
   function pintarNombre() {
     pintarDias();
-    avatar.replaceChildren(foto ? h('img', { src: foto, alt: '' }) : h('span', {}, emojiDe(nombre.value) ?? '🛒'), h('i', {}, '📷'));
+    const propia = foto && !dibujado && h('img', { src: foto, alt: '', onerror: () => propia.replaceWith(dibujo(nombre.value)) });
+    avatar.replaceChildren(propia || dibujo(nombre.value), 'Foto');
+    cambiarDibujo.hidden = !foto;
+    cambiarDibujo.textContent = dibujado ? 'Usar la foto' : 'Usar el dibujo';
     const lista = original ? [] : parecidos(nombre.value, articulos(), p.id).slice(0, 3);
     similares.hidden = !lista.length;
     similares.textContent = `Ya tienes algo parecido: ${lista.map((x) => `${x.name} (${m.SITIOS[x.location].nombre.toLowerCase()})`).join(', ')}`;
     pasilloAuto.textContent = `Automático (${PASILLOS[pasilloDe({ name: nombre.value, location: sitio })].nombre})`;
   }
+  const cambiarDibujo = boton('enlace rap', () => {
+    if (original) return hacer([guardarEn('productos', { ...p, drawing: !p.drawing || undefined }, p)], p.drawing ? 'Se ve la foto' : 'Se ve el dibujo');
+    dibujado = !dibujado || undefined;
+    return pintarNombre();
+  });
   async function cambiarFoto() {
-    const que = await elegir('Foto', [['camara', '📸 Hacer una foto'], ['galeria', '🖼️ Elegir de la galería'], ...(foto ? [['quitar', '✕ Quitar la foto']] : [])]);
+    const que = await elegir('Foto', [['camara', 'Hacer una foto'], ['galeria', 'Elegir de la galería'], ...(foto ? [['quitar', 'Quitar la foto']] : [])],
+      'Al escanear un código se pone la foto del catálogo. Si haces una tuya, se ve la tuya. Sin foto, el dibujo.');
+    if (!que) return;
     if (que === 'quitar') foto = undefined;
-    else if (que) {
+    else {
       const archivo = await elegirFoto({ camara: que === 'camara' });
       if (!archivo) return;
-      try { foto = await fotoDeProducto(archivo); } catch { await avisar('No se ha podido leer esa foto.'); }
+      try { foto = await fotoDeProducto(archivo); } catch { await avisar('No se ha podido leer esa foto.'); return; }
     }
+    dibujado = undefined;
+    v.tocar();
     pintarNombre();
   }
 
   // ---------- Sitio y categoría ----------
-  const sitios = selector(m.ORDEN_SITIOS.map((s) => [s, h('span', { 'aria-hidden': 'true' }, m.SITIOS[s].icono), m.SITIOS[s].nombre]), sitio, (s) => { sitio = s; pintarSitio(); }, 'sitios');
+  const sitios = selector(m.ORDEN_SITIOS.map((s) => [s, m.SITIOS[s].nombre]), sitio, (s) => { sitio = s; pintarSitio(); }, 'sitios');
   const avisoSitio = pista('Aquí no se controla la caducidad: al guardar se quitan las fechas.');
   const chips = h('div', { class: 'chips' });
   function pintarCategorias() {
@@ -104,7 +161,7 @@ export function abrirFormulario(original, borrador = {}) {
       boton('mas', async () => {
         const nueva = await elegirCategoria(sitio);
         if (nueva !== null) { categoria = nueva; pintarCategorias(); }
-      }, usadas.length > 3 ? 'Más…' : '＋ Nueva'));
+      }, usadas.length > 3 ? 'Otra…' : 'Nueva'));
   }
 
   // ---------- Cantidades ----------
@@ -129,18 +186,16 @@ export function abrirFormulario(original, borrador = {}) {
     lotes = lotes.filter((l) => l.qty > 0);
     const n = sinFecha();
     zonaLotes.replaceChildren(
-      ...abiertos.map((a) => h('div', { class: 'quitable' }, h('span', {}, `📂 Abierto el ${corta(a.openedAt)} · ${textoQuedan(a.expiry)}`),
-        h('button', { type: 'button', 'aria-label': 'Quitar la marca de abierto', onclick: () => { abiertos = abiertos.filter((x) => x !== a); if (a.lot) lotes = m.sumarLote(lotes, { ...a.lot, qty: 1 }); pintarLotes(); } }, '✕'))),
+      ...abiertos.map((a) => h('div', { class: 'quitable' }, h('span', {}, `Abierto el ${corta(a.openedAt)}. ${textoQuedan(a.expiry)}`),
+        h('button', { type: 'button', class: 'quitar', 'aria-label': 'Quitar la marca de abierto', onclick: () => { abiertos = abiertos.filter((x) => x !== a); if (a.lot) lotes = m.sumarLote(lotes, { ...a.lot, qty: 1 }); pintarLotes(); } }, '✕'))),
       ...lotes.map((l) => h('div', { class: 'lote' },
-        h('div', { class: 'contador' },
-          boton('', () => { l.qty--; pintarLotes(); }, '−'), h('span', {}, String(l.qty)),
-          boton('', () => { if (sinFecha() > 0) l.qty++; pintarLotes(); }, '+')),
+        campoNumero({ valor: l.qty, nombre: 'con esta fecha', alFijar: (n = 0) => { l.qty = Math.min(n, l.qty + sinFecha()); pintarLotes(); } }).el,
         h('span', {}, l.approx ? `aprox. (${fiabilidad({ name: nombre.value, location: sitio }, l)})` : 'confirmada'),
         conAviso(h('input', { type: 'date', value: l.expiry, 'aria-label': 'Fecha de caducidad', onchange: (e) => { if (e.target.value) { l.expiry = e.target.value; l.approx = false; delete l.rel; } pintarLotes(); } }), (x) => (fechasDeAntes.has(x) ? '' : errorCaducidad(x))))),
       n > 1 && (lotes.length > 0 || fechaNueva.value) ? boton('enlace', () => {
         lotes = m.sumarLote(lotes, { qty: 1, expiry: fechaNueva.value || sumarDias(7), ...(!fechaNueva.value && { approx: true }) });
         pintarLotes();
-      }, '＋ Otra fecha para una parte') : '');
+      }, 'Otra fecha para una parte') : '');
     textoFecha.textContent = lotes.length || original ? `Caducidad de las ${n} sin fecha` : 'Caducidad';
     fechaNueva.closest('label')?.toggleAttribute('hidden', n === 0);
   }
@@ -189,11 +244,11 @@ export function abrirFormulario(original, borrador = {}) {
   function pintarCodigos() {
     pintarRepartir();
     zonaCodigos.replaceChildren(
-      ...codigos.map((c) => h('div', { class: 'quitable' }, h('span', {}, `Código ${c.code}`),
-        h('label', { class: 'mini-campo' }, 'trae', conAviso(h('input', { type: 'number', min: '1', inputMode: 'numeric', value: String(c.qty), 'aria-label': 'Unidades que trae este código', onchange: (e) => { const qty = enteroDe(e.target.value); codigos = codigos.map((x) => (x === c ? { ...c, qty } : x)); ajustarCantidad(c.qty, qty); pintarCodigos(); } }), (x) => errorUnidades(x, Math.max(...p.codes.map((y) => y.qty), 0))), 'ud.'),
-        h('button', { type: 'button', 'aria-label': `Quitar código ${c.code}`, onclick: () => { codigos = codigos.filter((x) => x !== c); pintarCodigos(); } }, '✕'))),
+      ...codigos.map((c) => h('div', { class: 'quitable con-numero' }, h('span', {}, c.code, h('small', {}, 'Código. Unidades que trae:')),
+        campoNumero({ valor: c.qty, min: 1, nombre: 'unidades que trae este código', alFijar: (qty = 1) => { codigos = codigos.map((x) => (x === c ? { ...c, qty } : x)); ajustarCantidad(c.qty, qty); pintarCodigos(); } }).el,
+        h('button', { type: 'button', class: 'quitar', 'aria-label': `Quitar código ${c.code}`, onclick: () => { codigos = codigos.filter((x) => x !== c); pintarCodigos(); } }, '✕'))),
       ...alias.map((a) => h('div', { class: 'quitable' }, h('span', {}, `En el ticket: ${a}`),
-        h('button', { type: 'button', 'aria-label': `Quitar En el ticket: ${a}`, onclick: () => { alias = alias.filter((x) => x !== a); pintarCodigos(); } }, '✕'))));
+        h('button', { type: 'button', class: 'quitar', 'aria-label': `Quitar En el ticket: ${a}`, onclick: () => { alias = alias.filter((x) => x !== a); pintarCodigos(); } }, '✕'))));
   }
   /** La fecha del código es la del envase: para lo que no tiene fecha o, si no, en lugar de una orientativa. */
   async function ponerFechaLeida({ code, expiry, aviso }) {
@@ -228,7 +283,10 @@ export function abrirFormulario(original, borrador = {}) {
     const cambiar = original && comparable(ficha.name) !== comparable(nombre.value) &&
       (await confirmar(`En el catálogo se llama «${ficha.name}». ¿Uso ese nombre y su foto?`, { titulo: 'Nombre del catálogo', aceptar: 'Usarlos', cancelar: 'Dejar el mío' }));
     if (cambiar || !nombre.value.trim()) nombre.value = ficha.name;
-    if ((cambiar || !foto) && ficha.image) foto = (await traerFoto(ficha.image)) ?? ficha.image;
+    if ((cambiar || !foto) && ficha.image) {
+      foto = (await traerFoto(ficha.image)) ?? ficha.image;
+      dibujado = undefined;
+    }
     pintarCodigos();
     pintarNombre();
   }
@@ -238,7 +296,7 @@ export function abrirFormulario(original, borrador = {}) {
     nombre.value = otro.name;
     precio.value = enCampo(otro.price);
     cubre = otro.priceUnits;
-    foto ??= otro.image;
+    if (!foto) { foto = otro.image; dibujado = otro.drawing; }
     categoria ||= otro.category ?? '';
     diasTipicos.value = (otro.typicalFor ?? otro.location) === sitio ? otro.typicalDays ?? '' : '';
     diasAbierto.value = otro.openDays ?? '';
@@ -253,11 +311,14 @@ export function abrirFormulario(original, borrador = {}) {
 
   // ---------- Pasillo ----------
   const pasilloAuto = h('option', { value: '' }, 'Automático');
-  const pasillo = h('select', {}, pasilloAuto, ORDEN_PASILLOS.map((id) => h('option', { value: id }, `${PASILLOS[id].icono} ${PASILLOS[id].nombre}`)));
+  const pasillo = h('select', {}, pasilloAuto, ORDEN_PASILLOS.map((id) => h('option', { value: id }, PASILLOS[id].nombre)));
   pasillo.value = p.section ?? '';
 
   // ---------- Montaje ----------
   const zonaCaducidad = h('div', { class: 'pila' }, zonaLotes, h('label', {}, textoFecha, fechaNueva));
+  const sinSitio = !original || p.unplaced; // aún hay que decir dónde va
+  const zonaSitio = h('div', { class: 'campo' }, h('span', {}, 'Dónde lo guardas'), sitios, avisoSitio);
+  const unidades = [filaNumero('Cantidad', cantidad), zonaCaducidad];
   let guardando = false;
   const formulario = h('form', { class: 'pila', id: 'form-producto', noValidate: true, onsubmit: async (e) => {
     e.preventDefault();
@@ -269,37 +330,40 @@ export function abrirFormulario(original, borrador = {}) {
       botonGuardar.textContent = 'Guardar';
     }
   } },
-    h('div', { class: 'identidad' }, avatar, nombre),
+    original?.pending && h('p', { class: 'ojo' }, 'Sin completar: entró con una compra. Revísalo cuando quieras.'),
+    h('div', { class: 'identidad' }, avatar, h('div', { class: 'pila' }, original && pista(comoEsta(p)), nombre), cambiarDibujo),
     h('datalist', { id: 'nombres' }, [...new Set(articulos().map((x) => x.name))].map((x) => h('option', { value: x }))),
     similares,
-    h('div', { class: 'campo' }, h('span', {}, 'Dónde lo guardas'), sitios, avisoSitio),
-    h('div', { class: 'campo' }, h('span', {}, 'Categoría (opcional)'), chips),
-    h('div', { class: 'campo' }, h('span', {}, 'Cantidad'), cantidad.el),
-    zonaCaducidad,
-    h('label', {}, 'Precio total pagado (€)', precio),
-    notaPrecio,
-    repartir,
-    historial.length > 1 && pista(`Últimos precios: ${historial.map((x) => `${euros(x.price)} (${corta(x.date)})`).join(' → ')}`),
-    h('label', { class: 'linea-interruptor' }, h('span', {}, '⭐ Esencial', h('small', {}, 'Entra solo en la lista cuando queda poco')), esencial),
-    h('div', { class: 'dos' },
-      h('div', { class: 'campo' }, h('span', {}, 'Avisar cuando quede'), minimo.el),
-      h('div', { class: 'campo' }, h('span', {}, 'Quiero tener'), ideal.el)),
-    pista('«Quiero tener» sirve para apuntar en la lista justo lo que falta.'),
-    h('details', { class: 'mas-opciones', open: codigos.length > 0 && !original }, h('summary', {}, 'Más opciones'),
-      h('div', { class: 'pila' },
-        zonaCodigos,
-        h('div', { class: 'con-boton' }, codigo,
-          boton('primario', async () => {
-            if (codigo.value.trim()) return codigo.reportValidity() && ponerCodigo(leerEscrito());
-            return ponerCodigo(await escanear());
-          }, '📷 Código')),
-        h('div', { class: 'dos' },
-          h('label', {}, 'Días que suele durar', diasTipicos),
-          h('label', {}, 'Días una vez abierto', diasAbierto)),
-        pista('Si no pones cuánto suele durar, se usa la tabla de la app. Lo que pongas tú se recuerda.'),
-        h('label', { class: 'linea-interruptor' }, h('span', {}, '🍚 A granel', h('small', {}, 'Arroz, pasta… Hay, queda la mitad o se acaba')), granel),
-        h('label', {}, 'Pasillo del súper', pasillo),
-        original && boton('peligro', async () => { if (await eliminar(original)) v.cerrar(); }, 'Eliminar producto'))));
+    original && rapidos(original),
+    sinSitio && zonaSitio,
+    original ? desplegable('cantidad', 'Cantidad y fechas', `×${p.quantity}`, unidades) : unidades,
+    desplegable('precio', 'Precio', p.price === undefined ? '' : euros(p.price),
+      h('label', {}, 'Precio total pagado (€)', precio),
+      notaPrecio,
+      repartir,
+      historial.length > 1 && pista(`Últimos precios: ${historial.map((x) => `${euros(x.price)} (${corta(x.date)})`).join(', ')}`)),
+    desplegable('categoria', sinSitio ? 'Categoría y pasillo' : 'Sitio, categoría y pasillo', categoria,
+      !sinSitio && zonaSitio,
+      h('div', { class: 'campo' }, h('span', {}, 'Categoría (opcional)'), chips),
+      h('label', {}, 'Pasillo del súper', pasillo)),
+    desplegable('lista', 'Para la lista', p.essential ? 'esencial' : '',
+      h('label', { class: 'linea-interruptor' }, h('span', {}, 'Esencial', h('small', {}, 'Entra solo en la lista cuando queda poco')), esencial),
+      filaNumero('Avisar cuando quede', minimo),
+      filaNumero('Quiero tener', ideal, 'Se apunta en la lista justo lo que falta')),
+    desplegable('mas', 'Códigos y más', '',
+      zonaCodigos,
+      h('div', { class: 'con-boton' }, codigo,
+        boton('primario', async () => {
+          if (codigo.value.trim()) return codigo.reportValidity() && ponerCodigo(leerEscrito());
+          return ponerCodigo(await escanear());
+        }, 'Leer código')),
+      h('div', { class: 'dos' },
+        h('label', {}, 'Días que suele durar', diasTipicos),
+        h('label', {}, 'Días una vez abierto', diasAbierto)),
+      pista('Si no pones cuánto suele durar, se usa la tabla de la app. Lo que pongas tú se recuerda.'),
+      h('label', { class: 'linea-interruptor' }, h('span', {}, 'A granel', h('small', {}, 'Arroz, pasta… Hay, queda la mitad o se acaba')), granel),
+      original && h('div', { class: 'pila rap' }, boton('peligro', async () => { if (await acciones.eliminar(original)) v.cerrar(); }, 'Eliminar producto'))));
+  if (codigos.length && !original) formulario.querySelector('[data-id=mas]').open = true;
 
   const botonGuardar = h('button', { type: 'submit', class: 'primario', form: 'form-producto' }, 'Guardar');
   /** Mientras tanto se puede cerrar la ventana sin que diga que se pierde. */
@@ -307,14 +371,31 @@ export function abrirFormulario(original, borrador = {}) {
     v.el.guardando = true;
     try { return await promesa; } finally { v.el.guardando = false; }
   };
-  const v = ventana({
-    titulo: original ? 'Editar producto' : 'Añadir producto',
-    clase: 'alta', cerrarFuera: false, protegida: true,
-    cuerpo: formulario,
-    pie: [
-      boton('', () => v.salir(), 'Cancelar'),
-      botonGuardar,
-    ],
+  const pie = [boton('', cancelar, 'Cancelar'), botonGuardar];
+  /** En la ficha, «Cancelar» deja el producto como estaba; en uno nuevo, cierra. */
+  async function cancelar() {
+    if (!original) return v.salir();
+    v.tocar(false);
+    const ahora = buscarProducto(original.id);
+    return ahora ? abrirFormulario(ahora, {}, v) : v.cerrar();
+  }
+  const v = en ?? ventana({
+    titulo: original ? p.name : 'Añadir producto',
+    clase: original ? 'alta ficha' : 'alta', cerrarFuera: false, protegida: true,
+    cuerpo: formulario, pie,
+  });
+  if (en) {
+    const abiertas = [...v.el.querySelectorAll('.v-cuerpo details[open]')].map((d) => d.dataset.id);
+    v.el.querySelector('h2').textContent = p.name;
+    v.el.querySelector('.v-cuerpo').replaceChildren(formulario);
+    v.el.querySelector('.v-pie').replaceChildren(...pie);
+    formulario.querySelectorAll('details').forEach((d) => { d.open = abiertas.includes(d.dataset.id); });
+  }
+  ponerAlDia = original && (() => {
+    if (!v.el.open || v.el.classList.contains('sucia') || v.el.guardando) return;
+    const ahora = buscarProducto(original.id);
+    if (!ahora) v.cerrar();
+    else if (ahora !== original) abrirFormulario(ahora, {}, v);
   });
   pintarSitio();
   pintarLotes();
@@ -339,12 +420,12 @@ export function abrirFormulario(original, borrador = {}) {
         (comparable(x.name) === comparable(texto) || codigos.some((c) => m.tieneCodigo(x, c.code))));
       if (repetido) {
         const que = await elegir(`Ya tienes «${repetido.name}» aquí`, [
-          ['sumar', `➕ Sumar ${total} a lo que tengo`, `Ahora hay ${repetido.quantity}`],
+          ['sumar', `Sumar ${total} a lo que tengo`, `Ahora hay ${repetido.quantity}`],
           ['aparte', 'Crear otro producto aparte'],
         ]);
         if (!que) return undefined;
         if (que === 'sumar') {
-          if (!total || (await guardandose(sumarUnidades(repetido, total, { caducidad: fechaNueva.value || undefined, precio: precioDeCampo(precio.value, p.price) })))) v.cerrar();
+          if (!total || (await guardandose(acciones.sumarUnidades(repetido, total, { caducidad: fechaNueva.value || undefined, precio: precioDeCampo(precio.value, p.price) })))) v.cerrar();
           return undefined;
         }
       }
@@ -369,7 +450,7 @@ export function abrirFormulario(original, borrador = {}) {
 
     const nuevo = m.producto({
       ...datos,
-      location: sitio, category: categoria || undefined, image: foto,
+      location: sitio, category: categoria || undefined, image: foto, drawing: dibujado,
       quantity: total, min: minimo.leer() ?? 0, ideal: ideal.leer(),
       essential: esencial.checked, bulk: granel.checked, openDays: Math.floor(Number(diasAbierto.value)) || undefined,
       section: pasillo.value || undefined,

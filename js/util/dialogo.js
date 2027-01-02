@@ -7,12 +7,18 @@ import { aplicar, Rechazo } from '../datos/estado.js';
  * Abre una ventana. Devuelve { el, cerrar(valor), cerrado } donde "cerrado" es
  * una promesa con el valor de cierre (undefined si se cierra sin elegir).
  * Con protegida, si se ha tocado algo, salir() pregunta antes de perderlo.
+ * Lo que está dentro de .rap se guarda al momento: no cuenta como tocado y se apaga con algo sin guardar. Lo de .neutro tampoco cuenta.
  */
 export function ventana({ titulo, cuerpo, pie, clase = '', cerrarFuera = true, protegida = false, tocada = false }) {
   let resolver;
   const cerrado = new Promise((ok) => { resolver = ok; });
   // Resuelve al momento: el evento 'close' del navegador puede llegar con retraso.
-  const cerrar = (valor) => { resolver(valor); el.close(); };
+  const cerrar = (valor) => { resolver(valor); recogerMensaje(el); el.close(); };
+  const tocar = (si = true) => {
+    tocada = si;
+    el.classList.toggle('sucia', si);
+    el.querySelectorAll('.rap').forEach((x) => { x.inert = si; });
+  };
   let preguntando = false;
   const salir = async () => {
     if (preguntando) return false;
@@ -27,18 +33,18 @@ export function ventana({ titulo, cuerpo, pie, clase = '', cerrarFuera = true, p
   };
   const el = h('dialog', {
     class: clase, 'aria-label': titulo,
-    onclose: () => { el.remove(); resolver(); },
+    onclose: () => { recogerMensaje(el); el.remove(); resolver(); },
     // Escape y el botón «Atrás» de Android.
     oncancel: (e) => { if (protegida && e.target === el) { e.preventDefault(); salir(); } },
-    oninput: () => { tocada = true; },
+    oninput: () => tocar(),
     onclick: (e) => {
       if (cerrarFuera && e.target === el) cerrar();
-      if (e.target.closest('.v-cuerpo button')) tocada = true;
+      if (e.target.closest('.v-cuerpo button') && !e.target.closest('.rap, .neutro')) tocar();
     },
   },
     h('div', { class: 'v-caja' },
       h('div', { class: 'v-cabeza' }, h('h2', {}, titulo),
-        h('button', { type: 'button', class: 'v-cerrar', 'aria-label': 'Cerrar', onclick: () => salir() }, '✕')),
+        h('button', { type: 'button', class: 'v-cerrar', 'aria-label': 'Cerrar', onclick: () => salir() }, 'Cerrar')),
       h('div', { class: 'v-cuerpo' }, cuerpo),
       pie && h('div', { class: 'v-pie' }, pie)));
   // Con guardando, lo escrito ya se está guardando: cerrar no lo pierde.
@@ -46,11 +52,9 @@ export function ventana({ titulo, cuerpo, pie, clase = '', cerrarFuera = true, p
   el.salir = salir;
   document.body.append(el);
   el.showModal();
-  return { el, cerrar, salir, cerrado };
+  recogerMensaje();
+  return { el, cerrar, salir, cerrado, tocar };
 }
-
-/** La ventana abierta que tiene algo a medias, si la hay. */
-export const ventanaSinGuardar = () => [...document.querySelectorAll('dialog[open]')].find((d) => d.sinGuardar?.());
 
 /** ¿Está bien todo lo escrito? Si no, señala la primera casilla mala. */
 export const camposBien = (el) => [...el.querySelectorAll('input')]
@@ -137,10 +141,11 @@ function mostrarFijo() {
   clearTimeout(reloj);
 }
 
-/** El mensaje vuelve a su sitio antes de cerrar la ventana en la que estaba. */
-export function recogerMensaje(ventanaQueCierra) {
+/** El mensaje va dentro de la ventana que ocupa la pantalla: si no, quedaría tapado. cierra: la que está a punto de cerrarse. */
+export function recogerMensaje(cierra) {
   const caja = document.querySelector('#mensaje');
-  if (ventanaQueCierra.contains(caja)) document.body.append(caja);
+  const sitio = [...document.querySelectorAll('dialog[open]:not(.pequena)')].filter((d) => d !== cierra).at(-1) ?? document.body;
+  if (caja.parentNode !== sitio) sitio.append(caja);
 }
 
 /** Mensaje breve. deshacer: cambios que devolvió aplicar(). acciones: [[texto, función], ...]. */
@@ -152,8 +157,7 @@ export function mensaje(texto, { deshacer, acciones = [] } = {}) {
     ...acciones.map((a) => opcion(...a)),
     ...(deshacer?.length ? [opcion('Deshacer', () => deshacerCambios(deshacer))] : []),
   );
-  // Con la cámara abierta, el mensaje va dentro: si no, quedaría tapado.
-  (document.querySelector('dialog.escaner[open]') ?? document.body).append(caja);
+  recogerMensaje();
   caja.hidden = false;
   clearTimeout(reloj);
   reloj = setTimeout(ocultarMensaje, deshacer || acciones.length ? 7000 : 3500);

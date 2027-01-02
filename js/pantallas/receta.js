@@ -1,16 +1,16 @@
 // Cocinar con lo que tengo: prepara el texto para pedir recetas a una IA.
 
-import { h, boton, etiqueta, contador } from '../util/dom.js';
+import { h, boton, campoNumero } from '../util/dom.js';
 import { mensaje, avisar } from '../util/dialogo.js';
 import { textoQuedan } from '../util/fechas.js';
-import { simple } from '../util/texto.js';
+import { plural, simple } from '../util/texto.js';
 import { textoLote } from '../datos/caducidades.js';
 import * as m from '../datos/modelo.js';
 import { articulos, ajuste, ponerAjuste } from '../datos/estado.js';
 import { comida, diasDe, porUrgencia, textoRecetas } from '../servicios/ia.js';
 import { compartirTexto, copiar } from '../servicios/compartir.js';
-import { refrescar } from '../navegacion.js';
-import { miniatura, seccion, vacio } from './piezas.js';
+import { ir, refrescar } from '../navegacion.js';
+import { grupo, miniatura, vacio } from './piezas.js';
 
 const marcas = new Map(); // lo que marcas a mano, mientras la app está abierta
 
@@ -29,43 +29,43 @@ async function enviar(forma) {
 
 function fila(p) {
   const primera = m.primeraCaducidad(p);
-  return h('label', { class: `tarjeta receta-fila ${marcado(p) ? 'marcada' : ''}` },
+  return h('label', { class: 'receta-fila' },
     h('input', { type: 'checkbox', checked: marcado(p), onchange: (e) => { marcas.set(p.id, e.target.checked); refrescar(); } }),
     miniatura(p),
-    h('span', { class: 'info' }, h('strong', {}, p.name),
-      h('span', { class: 'etqs' }, etiqueta(`${p.quantity} ud.`),
-        primera && etiqueta(primera.opened ? `📂 ${textoQuedan(primera.expiry)}` : textoLote(p, primera, m.DIAS_PRONTO), m.urgencia(primera.expiry)))));
+    h('span', {}, p.name,
+      primera && h('small', { class: m.urgencia(primera.expiry) === 'rojo' ? 'pronto' : '' }, primera.opened ? `Abierto. ${textoQuedan(primera.expiry)}` : textoLote(p, primera, m.DIAS_PRONTO))),
+    h('b', {}, `×${p.quantity}`));
 }
+
+const cuantosDias = campoNumero({
+  valor: 0, nombre: 'días', alFijar: async (d = 0) => { await ponerAjuste('recetaDias', Math.min(60, d)); refrescar(); },
+});
 
 export function receta({ busqueda }) {
   const todo = comida(articulos()).sort(porUrgencia);
+  if (!todo.length) {
+    return {
+      titulo: 'Cocinar con lo que hay',
+      contenido: [vacio('Cuando haya comida en casa, aquí podrás pedir recetas que gasten primero lo que caduca.'), boton('primario', () => ir('anadir'), 'Añadir lo primero')],
+    };
+  }
   const buscado = simple(busqueda);
-  const elegidos = todo.filter(marcado).length;
-  const cambiarDias = async (d) => {
-    await ponerAjuste('recetaDias', Math.min(60, Math.max(0, dias() + d)));
-    refrescar();
-  };
+  if (!cuantosDias.el.contains(document.activeElement) || document.activeElement.type === 'button') cuantosDias.poner(dias());
   return {
-    titulo: 'Cocinar con lo que tengo',
-    subtitulo: `${elegidos} para gastar primero · ${todo.length} en total`,
+    titulo: 'Cocinar con lo que hay',
+    subtitulo: `${plural(todo.filter(marcado).length, 'producto')} para gastar primero, de ${todo.length}`,
     buscador: true,
     contenido: [
-      h('section', { class: 'panel fila' },
-        h('span', {}, h('strong', {}, 'Gastar primero lo que caduca en…'), h('small', {}, 'Días. También puedes marcar a mano.')),
-        contador(dias(), cambiarDias, 'día')),
-      !todo.length && vacio('Aún no hay comida en casa. Añade productos y vuelve para pedir recetas.'),
+      h('div', { class: 'campo-fila' }, h('span', {}, 'Gastar primero lo que caduca en', h('small', {}, 'Días. También puedes marcar a mano.')), cuantosDias.el),
+      marcas.size > 0 && boton('enlace', () => { marcas.clear(); refrescar(); }, 'Quitar mis marcas'),
       ['nevera', 'congelador', 'despensa'].map((s) => {
         const lista = todo.filter((p) => p.location === s && (!buscado || simple(p.name).includes(buscado)));
-        return lista.length > 0 && seccion({
-          id: `receta:${s}`, clase: `sitio ${s}`, titulo: `${m.SITIOS[s].icono} ${m.SITIOS[s].nombre}`, cuenta: lista.length, abierta: buscado ? true : undefined,
-        }, lista.map(fila));
+        return lista.length > 0 && grupo({ id: `receta:${s}`, titulo: m.SITIOS[s].nombre, cuenta: lista.length }, lista.map(fila));
       }),
-      marcas.size > 0 && boton('enlace', () => { marcas.clear(); refrescar(); }, 'Quitar mis marcas y volver a los días'),
-      todo.length > 0 && h('details', { class: 'ver-texto' }, h('summary', {}, 'Ver el texto que se enviará'),
-        h('textarea', { readOnly: true, rows: 10, value: texto() })),
+      h('details', {}, h('summary', {}, 'Ver el texto que se enviará'), h('textarea', { readOnly: true, rows: 10, value: texto() })),
     ],
-    barra: todo.length > 0 && h('div', { class: 'barra' },
-      boton('primario', () => enviar('compartir'), '📤 Pedir recetas'),
-      boton('', () => enviar('copiar'), '📋 Copiar')),
+    barra: h('div', { class: 'barra' },
+      boton('primario', () => enviar('compartir'), 'Pedir recetas'),
+      boton('', () => enviar('copiar'), 'Copiar')),
   };
 }

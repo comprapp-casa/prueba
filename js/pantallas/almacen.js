@@ -1,23 +1,19 @@
-// Nevera (con el congelador), Despensa, Hogar y Caducan.
+// Lo que hay en casa: los cuatro sitios, todo junto, lo que caduca, el buscador y las categorías.
 
-import { h, boton, etiqueta } from '../util/dom.js';
+import { h, boton, selector } from '../util/dom.js';
 import { hacer, preguntar } from '../util/dialogo.js';
-import { euros, plural, porNombre, simple } from '../util/texto.js';
+import { plural, porNombre, simple } from '../util/texto.js';
 import * as m from '../datos/modelo.js';
-import { articulos, categorias, guardar, borrar, guardarProducto } from '../datos/estado.js';
-import { refrescar } from '../navegacion.js';
+import { articulos, categorias as todasLasCategorias, guardar, borrar, guardarProducto } from '../datos/estado.js';
+import { estaPlegado, ir, plegar, refrescar } from '../navegacion.js';
 import { abrirFormulario } from '../dialogos/producto.js';
-import { ubicar } from '../acciones.js';
-import { tarjeta, tarjetaAbierto, seccion, botonSeccion, miniatura, vacio } from './piezas.js';
-
-let ordenando = false;
-export const dejarDeOrdenar = () => { ordenando = false; };
+import { apartado, conDias, filaAbierto, filaProducto, grupo, vacio } from './piezas.js';
 
 // ---------- Categorías ----------
 
 const SIN_ORDEN = Number.MAX_SAFE_INTEGER;
 const categoriasDe = (sitio) =>
-  categorias()
+  todasLasCategorias()
     .filter((c) => c.location === sitio)
     .sort((a, b) => (a.order ?? SIN_ORDEN) - (b.order ?? SIN_ORDEN) || a.name.localeCompare(b.name, 'es'));
 
@@ -44,111 +40,117 @@ async function renombrarCategoria(sitio, categoria) {
   ], nombre ? `«${categoria.name}» → «${nombre}»` : `Categoría «${categoria.name}» quitada`);
 }
 
-// ---------- Secciones ----------
-
-function seccionSitio(sitio, productos, buscando) {
-  const cats = categoriasDe(sitio);
-  const deCategoria = (c) => productos.filter((p) => m.claveCategoria(p.category) === m.claveCategoria(c.name));
-  const conCategoria = new Set(cats.flatMap(deCategoria));
-  const sueltos = productos.filter((p) => !conCategoria.has(p));
-  const visibles = buscando ? cats.filter((c) => deCategoria(c).length) : cats;
-  const { nombre, icono } = m.SITIOS[sitio];
-  return seccion({
-    id: sitio, clase: `sitio ${sitio}`, titulo: `${icono} ${nombre}`, cuenta: productos.length,
-    abierta: buscando ? productos.length > 0 : undefined,
-    botones: botonSeccion('＋', `Añadir a ${nombre}`, () => abrirFormulario(null, { location: sitio })),
-  },
-    sueltos.map((p) => tarjeta(p)),
-    visibles.map((c, i) => seccion({
-      id: `cat:${c.id}`, clase: 'categoria', titulo: c.name, cuenta: deCategoria(c).length,
-      abierta: buscando || undefined,
-      botones: ordenando
-        ? [
-          botonSeccion('▲', `Subir ${c.name}`, () => moverCategoria(sitio, c, -1), i === 0),
-          botonSeccion('▼', `Bajar ${c.name}`, () => moverCategoria(sitio, c, 1), i === visibles.length - 1),
-          botonSeccion('✎', `Cambiar el nombre de ${c.name}`, () => renombrarCategoria(sitio, c)),
-        ]
-        : botonSeccion('＋', `Añadir a ${c.name}`, () => abrirFormulario(null, { location: sitio, category: c.name })),
-    }, deCategoria(c).map((p) => tarjeta(p)), !deCategoria(c).length && vacio('Vacía', 'corto'))),
-    !productos.length && !visibles.length && vacio('Aún no hay nada aquí', 'corto'));
+/** Ordenar las categorías de cada sitio, cambiarles el nombre o quitarlas. */
+let sitioElegido = 'nevera';
+export function categorias() {
+  const lista = categoriasDe(sitioElegido);
+  const cuantos = (c) => articulos().filter((p) => p.location === sitioElegido && p.quantity > 0 && m.claveCategoria(p.category) === m.claveCategoria(c.name)).length;
+  return {
+    titulo: 'Categorías',
+    subtitulo: 'En este orden salen dentro de cada sitio.',
+    contenido: [
+      selector(m.ORDEN_SITIOS.map((s) => [s, m.SITIOS[s].nombre]), sitioElegido, (s) => { sitioElegido = s; refrescar(); }, 'sitios'),
+      !lista.length && vacio('Aquí no hay categorías. Se crean al ponerle una a un producto.'),
+      lista.map((c, i) => h('div', { class: 'orden' },
+        h('button', { type: 'button', onclick: () => renombrarCategoria(sitioElegido, c) }, c.name, h('small', {}, `${plural(cuantos(c), 'producto')}. Toca para cambiar`)),
+        h('button', { type: 'button', class: '', 'aria-label': `Subir ${c.name}`, disabled: i === 0, onclick: () => moverCategoria(sitioElegido, c, -1) }, '↑'),
+        h('button', { type: 'button', class: '', 'aria-label': `Bajar ${c.name}`, disabled: i === lista.length - 1, onclick: () => moverCategoria(sitioElegido, c, 1) }, '↓'))),
+    ],
+  };
 }
 
-function seccionNuevos(nuevos) {
-  return seccion({ id: 'nuevos', clase: 'nuevos', titulo: '🆕 Nuevos por ubicar', cuenta: nuevos.length },
-    nuevos.map((p) => h('article', { class: 'tarjeta nuevo' },
-      miniatura(p),
-      h('button', { type: 'button', class: 'info', onclick: () => abrirFormulario(p) },
-        h('strong', {}, p.name),
-        h('span', { class: 'etqs' }, etiqueta(`×${p.quantity}`), p.price !== undefined && etiqueta(euros(p.price)))),
-      h('div', { class: 'destinos' }, m.ORDEN_SITIOS.map((s) =>
-        boton('', () => ubicar(p, s), `${m.SITIOS[s].icono} ${m.SITIOS[s].nombre}`))))));
+// ---------- Por categorías o por fecha ----------
+
+let porFecha = false;
+const enCasa = (sitio) => articulos().filter((p) => p.quantity > 0 && !p.unplaced && (!sitio || p.location === sitio)).sort(porNombre);
+const SIN_FECHA = '9999';
+const primero = (p) => m.primeraCaducidad(p)?.expiry ?? SIN_FECHA;
+const ordenados = (lista) => [...lista].sort((a, b) => primero(a).localeCompare(primero(b)));
+const verPor = (fecha) => { porFecha = fecha; refrescar(); };
+
+/** [{ id, nombre, productos }], con las vacías y, al final, lo que no tiene categoría. */
+function porCategorias(sitio, productos) {
+  const grupos = categoriasDe(sitio).map((c) => ({
+    id: `cat:${c.id}`, nombre: c.name, category: c.name,
+    productos: productos.filter((p) => m.claveCategoria(p.category) === m.claveCategoria(c.name)),
+  }));
+  const puestos = new Set(grupos.flatMap((g) => g.productos));
+  const sueltos = productos.filter((p) => !puestos.has(p));
+  return sueltos.length ? [...grupos, { id: `cat:${sitio}:`, nombre: 'Sin categoría', productos: sueltos }] : grupos;
 }
 
-function seccionAbiertos(lista, abierta) {
-  return seccion({ id: 'abiertos', clase: 'abiertos', titulo: '📂 Abiertos', cuenta: lista.length, abierta },
-    lista.map(({ p, u }) => tarjetaAbierto(p, u)));
-}
+export const almacen = (sitio) => () => {
+  const productos = enCasa(sitio);
+  const grupos = porCategorias(sitio, productos);
+  const columna = productos.some(conDias);
+  const anadir = (category) => abrirFormulario(null, { location: sitio, category });
+  const algunoCerrado = grupos.some((g) => estaPlegado(g.id));
+  return {
+    titulo: m.SITIOS[sitio].nombre,
+    contenido: [
+      h('div', { class: 'utiles' },
+        grupos.length > 0 && boton('enlace', () => verPor(!porFecha), porFecha ? 'Por categoría' : 'Por fecha'),
+        grupos.length > 0 && !porFecha && boton('enlace', () => { grupos.forEach((g) => plegar(g.id, !algunoCerrado)); refrescar(); }, algunoCerrado ? 'Abrir grupos' : 'Plegar grupos'),
+        boton('enlace', () => anadir(), 'Añadir')),
+      !productos.length && vacio('Aún no hay nada aquí. Con «Añadir» metes lo primero.'),
+      porFecha ? ordenados(productos).map((p) => filaProducto(p, { columna }))
+        : grupos.map((g) => grupo({ id: g.id, titulo: g.nombre, cuenta: g.productos.length, mas: () => anadir(g.category) },
+          g.productos.map((p) => filaProducto(p, { columna })),
+          !g.productos.length && h('p', { class: 'g-vacio' }, 'Vacía'))),
+    ],
+  };
+};
 
-/** Botones para plegar todo y para ordenar las categorías. */
-function herramientas(contenido, sitios) {
-  const secciones = () => [...document.querySelectorAll('main details.seccion')];
-  const hayCategorias = sitios.some((s) => categoriasDe(s).length);
-  if (contenido.length < 2 && !hayCategorias) return null;
-  return h('div', { class: 'herramientas' },
-    hayCategorias && boton(ordenando ? 'activo' : '', () => { ordenando = !ordenando; refrescar(); }, ordenando ? '✓ Listo' : '↕ Categorías'),
-    boton('', () => {
-      const abrir = secciones().every((s) => !s.open);
-      secciones().forEach((s) => { s.open = abrir; });
-    }, '⇕ Plegar / desplegar'));
-}
-
-export function almacen(pantalla) {
-  return ({ busqueda }) => {
-    const buscado = simple(busqueda);
-    const coincide = (p) => !buscado || simple(p.name).includes(buscado) || simple(p.category).includes(buscado);
-    const sitios = pantalla === 'nevera' ? ['nevera', 'congelador'] : [pantalla];
-    const todos = articulos().filter(coincide).sort(porNombre);
-    const nuevos = todos.filter((p) => p.unplaced);
-    const aqui = todos.filter((p) => sitios.includes(p.location) && !p.unplaced);
-    const cerrados = aqui.filter((p) => m.cerradas(p) > 0);
-    const abiertos = aqui
-      .flatMap((p) => p.opened.map((u) => ({ p, u })))
-      .sort((a, b) => a.u.expiry.localeCompare(b.u.expiry));
-
-    const contenido = [
-      nuevos.length > 0 && seccionNuevos(nuevos),
-      abiertos.length > 0 && seccionAbiertos(abiertos, buscado ? true : undefined),
-      ...sitios.map((s) => {
-        const suyos = cerrados.filter((p) => p.location === s);
-        return (!buscado || suyos.length > 0) && seccionSitio(s, suyos, !!buscado);
+export function todo() {
+  const productos = enCasa();
+  return {
+    titulo: productos.length ? `${plural(productos.length, 'producto')} en casa` : 'Nada en casa',
+    contenido: productos.length ? [
+      selector([[false, 'Por categoría'], [true, 'Por fecha']], porFecha, verPor),
+      m.ORDEN_SITIOS.map((s) => {
+        const suyos = productos.filter((p) => p.location === s);
+        return suyos.length > 0 && [
+          h('h2', { class: 'sitio-titulo' }, `${m.SITIOS[s].nombre}, ${suyos.length}`),
+          porFecha ? ordenados(suyos).map((p) => filaProducto(p))
+            : porCategorias(s, suyos).filter((g) => g.productos.length).map((g) => [
+              h('h3', { class: 'subgrupo' }, g.nombre, h('small', {}, String(g.productos.length))), g.productos.map((p) => filaProducto(p))]),
+        ];
       }),
-    ].filter(Boolean);
-    if (!contenido.length) contenido.push(vacio(`Aquí no hay nada con «${busqueda.trim()}».`));
-    const enCasa = aqui.filter((p) => p.quantity > 0).length;
-    return {
-      titulo: m.SITIOS[pantalla].nombre,
-      subtitulo: plural(enCasa, 'producto'),
-      buscador: true,
-      contenido: [!buscado && herramientas(contenido, sitios), contenido],
-    };
+    ] : [vacio('Aquí verás todo lo que tienes, sitio por sitio.'), boton('primario', () => ir('anadir'), 'Añadir lo primero')],
   };
 }
 
 export function caducan() {
-  const { abiertos, cerrados, total } = m.caducanPronto(articulos());
+  const todos = articulos();
+  const { cerrados, total } = m.caducanPronto(todos);
   const pronto = new Set(cerrados.map((p) => p.id));
-  const semana = m.caducanPronto(articulos(), m.DIAS_SEMANA).cerrados.filter((p) => !pronto.has(p.id));
+  const semana = m.caducanPronto(todos, m.DIAS_SEMANA).cerrados.filter((p) => !pronto.has(p.id));
+  const abiertos = todos.filter((p) => !p.unplaced).flatMap((p) => p.opened.map((u) => ({ p, u }))).sort((a, b) => a.u.expiry.localeCompare(b.u.expiry));
+  const fila = (p) => filaProducto(p, { conSitio: true });
   return {
-    titulo: 'Caducan pronto',
-    subtitulo: total ? `${plural(total, 'cosa')} en ${m.DIAS_PRONTO} días o menos` : 'Nada urgente',
+    titulo: total ? `${plural(total, 'cosa')} para gastar ya` : 'Nada urgente',
     contenido: [
-      !total && vacio('Nada caduca en los próximos 3 días. 🎉'),
-      abiertos.length > 0 && seccion({ id: 'cad-abiertos', clase: 'abiertos', titulo: '📂 Abiertos', cuenta: abiertos.length },
-        abiertos.map(({ p, u }) => tarjetaAbierto(p, u, { conSitio: true }))),
-      cerrados.length > 0 && seccion({ id: 'cad-cerrados', clase: 'urgente', titulo: '⏰ Sin abrir', cuenta: cerrados.length },
-        cerrados.map((p) => tarjeta(p, { conSitio: true }))),
-      semana.length > 0 && seccion({ id: 'cad-semana', titulo: '📅 Esta semana', cuenta: semana.length },
-        semana.map((p) => tarjeta(p, { conSitio: true }))),
+      abiertos.length > 0 && [apartado('Abiertos'), abiertos.map(({ p, u }) => filaAbierto(p, u))],
+      apartado(`Sin abrir, en ${m.DIAS_PRONTO} días o menos`),
+      cerrados.length ? cerrados.map(fila) : vacio(`Nada sin abrir caduca en los próximos ${m.DIAS_PRONTO} días.`),
+      semana.length > 0 && [apartado('Esta semana'), semana.map(fila)],
+      total > 0 && boton('primario fin', () => ir('receta'), 'Cocinar con esto'),
+    ],
+  };
+}
+
+const MAX_RESULTADOS = 40;
+export function buscar({ busqueda }) {
+  const buscado = simple(busqueda);
+  const lista = buscado ? articulos().filter((p) => simple(p.name).includes(buscado) || simple(p.category).includes(buscado)).sort(porNombre) : [];
+  return {
+    titulo: 'Buscar',
+    buscador: true,
+    contenido: [
+      !buscado && vacio('Busca en toda la casa, también lo que se ha acabado o está por ubicar.'),
+      buscado && !lista.length && vacio(`Aquí no hay nada con «${busqueda.trim()}».`),
+      lista.slice(0, MAX_RESULTADOS).map((p) => filaProducto(p, { conSitio: true })),
+      lista.length > MAX_RESULTADOS && vacio(`Y ${lista.length - MAX_RESULTADOS} más. Escribe algo más para encontrarlos.`),
     ],
   };
 }

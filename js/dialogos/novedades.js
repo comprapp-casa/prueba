@@ -5,10 +5,14 @@ import { ventana } from '../util/dialogo.js';
 import { NOVEDADES, VERSION } from '../ayuda.js';
 import { ajuste, ponerAjuste, compras, productos } from '../datos/estado.js';
 
+/** Los textos antiguos llevan emojis; la app ya no los usa. */
+const sinEmojis = (t) => t.replace(/[\p{Extended_Pictographic}\u{FE0F}]/gu, '').replace(/ {2,}/g, ' ').trim();
+
 export const fichas = (titulo, lista, opciones = {}) => ventana({
   titulo, clase: 'alta', ...opciones,
-  cuerpo: h('div', { class: 'pila' }, lista.map((f) => h('section', { class: 'ficha' },
-    h('h3', {}, f.titulo), f.texto && h('p', {}, f.texto), f.puntos && h('ul', {}, f.puntos.map((x) => h('li', {}, x)))))),
+  cuerpo: h('div', { class: 'pila' }, lista.map((f, i) => h('details', { open: !!opciones.pie || (i === 0 && !!f.puntos) },
+    h('summary', {}, h('b', {}, sinEmojis(f.titulo))),
+    h('div', { class: 'pila' }, f.texto && h('p', { class: 'texto' }, sinEmojis(f.texto)), f.puntos?.map((x) => h('p', { class: 'punto' }, sinEmojis(x))))))),
 });
 
 /** ¿La versión a es posterior a la b? ('1.10' es posterior a '1.9') */
@@ -30,7 +34,7 @@ export async function avisarNovedades() {
   }
   const nuevas = NOVEDADES.filter((n) => esPosterior(n.version, vista));
   if (!nuevas.length) return undefined;
-  const v = fichas('🎉 Novedades', nuevas, {
+  const v = fichas('Novedades', nuevas, {
     cerrarFuera: false,
     pie: boton('primario', () => v.cerrar(true), 'Entendido'),
   });

@@ -1,40 +1,22 @@
-// Botón Escanear: gastar o añadir con el código, o añadir sin él.
+// Gastar o añadir con un código ya leído.
 
-import { h, boton } from '../util/dom.js';
-import { ventana, avisar, confirmar, elegir, mensaje, hacer } from '../util/dialogo.js';
+import { avisar, confirmar, elegir, mensaje, hacer } from '../util/dialogo.js';
 import { comparable, limpiarNombre, parecidos } from '../util/texto.js';
 import * as m from '../datos/modelo.js';
 import { articulos, guardarProducto } from '../datos/estado.js';
 import { gastarUnidades, sumarUnidades, vigente } from '../acciones.js';
-import { escanearSeguido } from '../servicios/escaner.js';
 import { buscarEnCatalogo } from '../servicios/catalogo.js';
 import { traerFoto } from '../servicios/fotos.js';
 import { abrirFormulario } from './producto.js';
-import { abrirVarios } from './varios.js';
 
-export function abrirEscanear() {
-  const opcion = (clase, icono, titulo, detalle, fn) =>
-    boton(`opcion ${clase}`, () => { v.cerrar(); fn(); },
-      h('span', { class: 'o-icono', 'aria-hidden': 'true' }, icono),
-      h('span', {}, h('b', {}, titulo), h('small', {}, detalle)));
-  const v = ventana({
-    titulo: '¿Qué quieres hacer?', clase: 'hoja',
-    cuerpo: h('div', { class: 'pila' },
-      opcion('gastar', '➖', 'Gastar', 'Escanea lo que has usado, uno tras otro', () => escanearSeguido(gastarCodigo)),
-      opcion('anadir', '➕', 'Añadir', 'Escanea lo que has comprado, uno tras otro', () => escanearSeguido(anadirCodigo)),
-      opcion('', '✍️', 'A mano', 'Sin código: fruta, carne del mostrador…', () => abrirFormulario(null)),
-      opcion('', '📋', 'Varios de golpe', 'Especias, latas… a partir de una foto', abrirVarios)),
-  });
-}
-
-const sitio = (p) => `${m.SITIOS[p.location].icono} ${m.SITIOS[p.location].nombre}`;
+const sitio = (p) => (p.unplaced ? 'Por ubicar' : m.SITIOS[p.location].nombre);
 const conCodigo = (codigo) => articulos()
   .filter((p) => m.tieneCodigo(p, codigo))
   .sort((a, b) => m.ORDEN_SITIOS.indexOf(a.location) - m.ORDEN_SITIOS.indexOf(b.location));
 
 async function elegirSitio(titulo, lista) {
   if (lista.length < 2) return lista[0];
-  const id = await elegir(titulo, lista.map((p) => [p.id, `${sitio(p)}`, `${p.name} · hay ${p.quantity}`]));
+  const id = await elegir(titulo, lista.map((p) => [p.id, sitio(p), `${p.name}, hay ${p.quantity}`]));
   const elegido = lista.find((p) => p.id === id);
   return elegido && vigente(elegido);
 }
@@ -85,7 +67,7 @@ export async function gastarCodigo(leido) {
   const p = await enlazarPendiente(leido, await buscarEnCatalogo(leido.code), 'Ninguno de estos');
   if (p === 'cancelado') return undefined;
   if (p) return hacer([guardarProducto(m.gastar(p, 1, { abiertasPrimero: true }))], p.quantity ? `−1 ${p.name}` : `Código unido a «${p.name}» · ya estaba a cero`);
-  return mensaje('No tengo ese código en casa.', { acciones: [['➕ Añadirlo', () => anadirCodigo(leido)]] });
+  return mensaje('No tengo ese código en casa.', { acciones: [['Añadirlo', () => anadirCodigo(leido)]] });
 }
 
 /** Añade a partir de un código ya leído. */

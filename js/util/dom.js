@@ -27,6 +27,9 @@ export function deMarcado(html) {
   return t.content;
 }
 
+/** Dibujo de línea de 24x24 (barra de abajo, buscar y ajustes). */
+export const trazo = (formas) => deMarcado(`<svg class="linea-fina" viewBox="0 0 24 24" aria-hidden="true">${formas}</svg>`);
+
 export const pista = (...hijos) => h('p', { class: 'pista' }, ...hijos);
 export const etiqueta = (texto, tono = '') => h('span', { class: `etq ${tono}`.trim() }, texto);
 
@@ -41,19 +44,14 @@ export function conAviso(entrada, error) {
   return entrada;
 }
 
-/** Botones − n + . alCambiar recibe -1 o +1. */
-export function contador(valor, alCambiar, nombre = '') {
-  return h('div', { class: 'contador' },
-    h('button', { type: 'button', 'aria-label': `Quitar uno ${nombre}`.trim(), onclick: () => alCambiar(-1) }, '−'),
-    h('span', {}, String(valor)),
-    h('button', { type: 'button', 'aria-label': `Añadir uno ${nombre}`.trim(), onclick: () => alCambiar(1) }, '+'));
-}
-
-/** Contador que guarda su propio número, con campo para escribirlo. */
-export function campoNumero({ valor, min = 0, nombre, vacio, alCambiar = () => {} }) {
+/**
+ * Botones − n + y el número, que también se puede escribir.
+ * alCambiar salta con cada tecla; alFijar, al tocar − o + o al terminar de escribir.
+ */
+export function campoNumero({ valor, min = 0, nombre, vacio, alCambiar = () => {}, alFijar = () => {} }) {
   const entrada = conAviso(h('input', {
     type: 'number', min: String(min), inputMode: 'numeric', value: valor ?? '',
-    placeholder: vacio ?? '', 'aria-label': nombre, oninput: () => alCambiar(leer()),
+    placeholder: vacio ?? '', 'aria-label': nombre, oninput: () => alCambiar(leer()), onchange: () => alFijar(leer()),
   }), (x) => errorUnidades(x, valor));
   const leer = () => (entrada.value === '' ? undefined : Math.max(min, Math.floor(Number(entrada.value) || 0)));
   const paso = (d) => {
@@ -62,10 +60,12 @@ export function campoNumero({ valor, min = 0, nombre, vacio, alCambiar = () => {
     entrada.value = String(Math.max(min, antes + d));
     entrada.revisar();
     alCambiar(leer());
+    alFijar(leer());
   };
   return {
     el: h('div', { class: 'numero' },
-      boton('', () => paso(-1), '−'), entrada, boton('', () => paso(1), '+')),
+      h('button', { type: 'button', class: '', 'aria-label': `Menos, ${nombre}`, onclick: () => paso(-1) }, '−'), entrada,
+      h('button', { type: 'button', class: '', 'aria-label': `Más, ${nombre}`, onclick: () => paso(1) }, '+')),
     leer,
     poner: (n) => { entrada.value = n ?? ''; },
   };

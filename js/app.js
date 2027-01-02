@@ -1,66 +1,50 @@
 // Arranque: carga los datos, dibuja la pantalla que toca y la mantiene al día.
 
-import { h, boton } from './util/dom.js';
-import { mensajeFijo, ocultarMensaje, ventanaSinGuardar } from './util/dialogo.js';
+import { h, boton, trazo } from './util/dom.js';
+import { mensajeFijo, ocultarMensaje } from './util/dialogo.js';
 import { firebaseConfig } from './config.js';
 import { abrirNube } from './servicios/nube.js';
 import { arrancarSincro } from './servicios/sincro.js';
 import { articulos, alCambiar, alCambiarCasa, cargar } from './datos/estado.js';
-import { caducanPronto, SITIOS } from './datos/modelo.js';
 import { protegerDatos } from './datos/copia.js';
-import { alRefrescar, ir, pantallaActual, PESTANAS, volver } from './navegacion.js';
-import { abrirEscanear } from './dialogos/escanear.js';
-import { abrirFormulario } from './dialogos/producto.js';
+import { alRefrescar, alSoltar, esAtras, ir, pantallaActual, SITIOS_CASA, volver } from './navegacion.js';
 import { avisarNovedades } from './dialogos/novedades.js';
 import { pantallaInicio, pintarInicio } from './pantallas/inicio.js';
-import { almacen, caducan, dejarDeOrdenar } from './pantallas/almacen.js';
+import { almacen, buscar, caducan, categorias, todo } from './pantallas/almacen.js';
+import { anadir } from './pantallas/anadir.js';
 import { compra, lista } from './pantallas/lista.js';
-import { gastos } from './pantallas/gastos.js';
+import { detalle, gastos } from './pantallas/gastos.js';
 import { receta } from './pantallas/receta.js';
-import { aplicarTema, opciones } from './pantallas/opciones.js';
+import { aplicarTema, opciones, pasillos } from './pantallas/opciones.js';
+import { casa } from './pantallas/casa.js';
+import { soltarFila } from './pantallas/piezas.js';
 
-// Cada pantalla es una función que devuelve { titulo, subtitulo, contenido, barra?, buscador? }.
+// Cada pantalla es una función que devuelve { titulo, subtitulo?, contenido, barra?, buscador? }.
 const PANTALLAS = {
-  nevera: almacen('nevera'), despensa: almacen('despensa'), hogar: almacen('hogar'),
-  caducan, lista, compra, gastos, receta, opciones,
+  ...Object.fromEntries(SITIOS_CASA.map((s) => [s, almacen(s)])),
+  anadir, buscar, todo, caducan, categorias, lista, compra, gastos, detalle, receta, opciones, pasillos, casa,
 };
 
 const raiz = document.querySelector('#app');
 const titulo = h('h1');
 const subtitulo = h('p');
-const escanear = boton('cuadrado', abrirEscanear, '📷');
-const anadir = boton('cuadrado mas', () => abrirFormulario(null), '＋');
-escanear.setAttribute('aria-label', 'Escanear');
-anadir.setAttribute('aria-label', 'Añadir producto');
-const pestanas = h('nav', { class: 'pestanas', 'aria-label': 'Secciones' });
-const buscador = h('input', { type: 'search', placeholder: 'Buscar producto…', 'aria-label': 'Buscar producto', oninput: () => pintar() });
-const zonaBuscador = h('div', { class: 'buscador' }, buscador);
+const buscador = h('input', { type: 'search', placeholder: 'Leche, pollo, papel…', 'aria-label': 'Buscar producto', autocomplete: 'off', oninput: () => pintar() });
+const volverArriba = h('button', { type: 'button', id: 'volver', onclick: volver }, 'Volver');
 const principal = h('main');
 const pie = h('div', { class: 'pie' });
-const DESTINOS = [['inicio', '🏠', 'Inicio'], ['lista', '🛒', 'Lista'], ['escanear', '📷', 'Escanear'], ['gastos', '📊', 'Gastos'], ['receta', '🍳', 'Recetas']];
-const navegacion = h('nav', { class: 'inferior', 'aria-label': 'Principal' }, DESTINOS.map(([id, icono, nombre]) =>
-  h('button', { type: 'button', 'data-destino': id, onclick: () => (id === 'escanear' ? abrirEscanear() : ir(id)) }, h('span', { 'aria-hidden': 'true' }, icono), nombre)));
+const porUbicar = h('em');
+const DESTINOS = [
+  ['inicio', 'Casa', '<path d="M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6"/>'],
+  ['lista', 'Lista', '<path d="M9 6h12M9 12h12M9 18h12M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>'],
+  ['gastos', 'Gastos', '<path d="M5 2v20l3-2 2 2 2-2 2 2 2-2 3 2V2zM9 8h6M9 13h6"/>'],
+  ['anadir', 'Añadir', '<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8 8v8M12 8v8M16 8v8"/>'],
+];
+const navegacion = h('nav', { class: 'inferior', 'aria-label': 'Principal' }, DESTINOS.map(([id, nombre, dibujo]) =>
+  h('button', { type: 'button', 'data-destino': id, onclick: () => ir(id) }, trazo(dibujo), nombre, id === 'anadir' && porUbicar)));
 const pantallaNormal = h('div', { id: 'normal' },
-  h('header', {},
-    h('button', { type: 'button', class: 'cuadrado', 'aria-label': 'Volver', onclick: volver }, '←'),
-    h('div', { class: 'cabecera' }, titulo, subtitulo), escanear, anadir),
-  pestanas, zonaBuscador, principal, h('div', { class: 'fijo' }, pie, navegacion));
-raiz.append(pantallaInicio, pantallaNormal);
-
-function pintarPestanas(actual) {
-  pestanas.hidden = !PESTANAS.includes(actual);
-  if (pestanas.hidden) return;
-  const enCasa = articulos().filter((p) => p.quantity > 0 && !p.unplaced);
-  const cuenta = {
-    nevera: enCasa.filter((p) => p.location === 'nevera' || p.location === 'congelador').length,
-    despensa: enCasa.filter((p) => p.location === 'despensa').length,
-    hogar: enCasa.filter((p) => p.location === 'hogar').length,
-    caducan: caducanPronto(enCasa).total,
-  };
-  pestanas.replaceChildren(...PESTANAS.map((id) =>
-    h('button', { type: 'button', 'aria-current': id === actual ? 'page' : undefined, onclick: () => ir(id) },
-      id === 'caducan' ? 'Caducan' : SITIOS[id].nombre, h('small', {}, String(cuenta[id])))));
-}
+  h('header', {}, h('div', { class: 'cabecera' }, titulo, subtitulo), volverArriba),
+  principal);
+raiz.append(pantallaInicio, pantallaNormal, h('div', { class: 'fijo' }, pie, navegacion));
 
 function pintar() {
   const actual = pantallaActual();
@@ -68,31 +52,45 @@ function pintar() {
   raiz.dataset.pantalla = actual;
   pantallaInicio.hidden = !enInicio;
   pantallaNormal.hidden = enInicio;
-  if (enInicio) {
-    document.title = 'ComprApp';
-    return pintarInicio();
-  }
-
-  const foco = document.activeElement;
-  const { titulo: t, subtitulo: s, contenido, barra, buscador: conBuscador } = PANTALLAS[actual]({ busqueda: buscador.value });
-  document.title = `${t} · ComprApp`;
-  titulo.textContent = t;
-  subtitulo.textContent = s;
-  escanear.hidden = anadir.hidden = !['nevera', 'despensa', 'hogar'].includes(actual);
-  zonaBuscador.hidden = !conBuscador;
-  pintarPestanas(actual);
-  principal.replaceChildren(...[contenido].flat(Infinity).filter(Boolean));
-  pie.replaceChildren(...(barra ? [barra] : []));
-  raiz.classList.toggle('con-barra', !!barra);
   navegacion.hidden = actual === 'compra';
+  const nuevos = articulos().filter((p) => p.unplaced).length;
+  porUbicar.hidden = !nuevos;
+  porUbicar.textContent = nuevos;
+  porUbicar.setAttribute('aria-label', `${nuevos} por ubicar`);
   navegacion.querySelectorAll('button').forEach((b) => {
     if (b.dataset.destino === actual) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
+  volverArriba.hidden = ['lista', 'gastos', 'anadir'].includes(actual); // de estas se sale por la barra
+  const foco = document.activeElement;
+  const { titulo: t, subtitulo: s = '', contenido, barra, buscador: conBuscador } = enInicio ? {} : PANTALLAS[actual]({ busqueda: buscador.value });
+  pie.replaceChildren(...(barra ? [barra] : []));
+  raiz.classList.toggle('con-barra', !!barra);
+  if (enInicio) {
+    document.title = 'ComprApp';
+    return pintarInicio();
+  }
+  document.title = `${t} · ComprApp`;
+  titulo.textContent = t;
+  subtitulo.textContent = s;
+  principal.replaceChildren(...[conBuscador && buscador, contenido].flat(Infinity).filter(Boolean));
   // Los campos que siguen en pantalla no pierden el cursor al refrescar.
   if (foco?.isConnected && foco !== document.activeElement && foco.matches('input')) foco.focus({ preventScroll: true });
   return undefined;
 }
+
+// Con la letra del móvil en grande, las filas pasan a dos alturas.
+function mirarLetra() {
+  const muestra = h('span', { style: 'position:absolute;visibility:hidden;font-size:20px;white-space:nowrap' }, 'Hhhhhhhhhhhhhhhhhhhh');
+  document.body.append(muestra);
+  const conLaSuya = muestra.offsetWidth;
+  muestra.style.webkitTextSizeAdjust = 'none';
+  document.documentElement.classList.toggle('letra', conLaSuya / muestra.offsetWidth > 1.12);
+  muestra.remove();
+}
+mirarLetra();
+document.fonts.ready.then(mirarLetra);
+window.addEventListener('resize', mirarLetra);
 
 // ---------- Cambio de pantalla ----------
 
@@ -108,39 +106,44 @@ async function mantenerEncendida() {
 }
 document.addEventListener('visibilitychange', mantenerEncendida);
 
+const profundidad = () => history.state?.debajo ?? 0;
 let anterior = pantallaActual();
+let antes = profundidad();
 window.addEventListener('hashchange', () => {
-  const pendiente = ventanaSinGuardar();
-  if (pendiente) {
-    // «Atrás» con algo a medias: se vuelve a la pantalla y se pregunta antes de salir.
-    if (pantallaActual() !== anterior) {
-      history.forward();
-      pendiente.salir().then((si) => { if (si) history.back(); });
-    }
+  const atras = esAtras() && profundidad() < antes;
+  const actual = pantallaActual();
+  if (actual === anterior) return;
+  const arriba = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (arriba && atras) {
+    // «Atrás» con una ventana abierta cierra solo esa ventana, y pregunta si hay algo a medias.
+    history.forward();
+    if (arriba.salir) arriba.salir();
+    else arriba.close();
     return;
   }
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
-  dejarDeOrdenar();
+  soltarFila();
   buscador.value = '';
-  const actual = pantallaActual();
-  const [antes, ahora] = [PESTANAS.indexOf(anterior), PESTANAS.indexOf(actual)];
+  const [de, a] = [SITIOS_CASA.indexOf(anterior), SITIOS_CASA.indexOf(actual)];
   anterior = actual;
+  antes = profundidad();
   pintar();
   window.scrollTo(0, 0);
-  if (antes >= 0 && ahora >= 0) {
-    principal.classList.remove('desde-derecha', 'desde-izquierda');
+  if (actual === 'buscar') buscador.focus();
+  principal.classList.remove('desde-derecha', 'desde-izquierda');
+  if (de >= 0 && a >= 0) {
     void principal.offsetWidth; // reinicia la animación
-    principal.classList.add(ahora > antes ? 'desde-derecha' : 'desde-izquierda');
+    principal.classList.add(a > de ? 'desde-derecha' : 'desde-izquierda');
   }
   mantenerEncendida();
 });
 
-// Deslizar a los lados para cambiar de sección.
+// Deslizar a los lados para pasar de un sitio a otro.
 {
   let origen = null;
   raiz.addEventListener('touchstart', (e) => {
     const { clientX: x, clientY: y } = e.touches[0];
-    const vale = e.touches.length === 1 && PESTANAS.includes(pantallaActual()) && x > 24 && x < innerWidth - 24 && !e.target.closest('input, .pestanas');
+    const vale = e.touches.length === 1 && SITIOS_CASA.includes(pantallaActual()) && x > 24 && x < innerWidth - 24 && !e.target.closest('input');
     origen = vale ? { x, y } : null;
   }, { passive: true });
   raiz.addEventListener('touchend', (e) => {
@@ -149,7 +152,7 @@ window.addEventListener('hashchange', () => {
     const dy = e.changedTouches[0].clientY - origen.y;
     origen = null;
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    const destino = PESTANAS[PESTANAS.indexOf(pantallaActual()) + (dx < 0 ? 1 : -1)];
+    const destino = SITIOS_CASA[SITIOS_CASA.indexOf(pantallaActual()) + (dx < 0 ? 1 : -1)];
     if (destino) ir(destino);
   }, { passive: true });
 }
@@ -221,7 +224,7 @@ async function activarSinConexion() {
 
 // ---------- En marcha ----------
 
-alCambiar(pintar);
+alCambiar(() => alSoltar(pintar));
 alRefrescar(pintar);
 // Los datos son otros: una ventana abierta o un «Deshacer» de antes los mezclarían.
 alCambiarCasa(() => {

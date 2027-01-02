@@ -176,7 +176,7 @@ nube.alCambiarNube(() => {
   $('id-mio').textContent = casa?.id ?? '';
   if (fase === antes && !lento) return;
   antes = fase;
-  const textos = { 'sin-confirmar': 'Falta confirmar el correo. Hazlo desde la app, en Opciones.', abriendo: 'Abriendo…', buscando: 'Buscando tu casa…' };
+  const textos = { 'sin-confirmar': 'Falta confirmar el correo. Hazlo desde la app, en Ajustes.', abriendo: 'Abriendo…', buscando: 'Buscando tu casa…' };
   if (lento) decir('Está tardando. Comprueba internet y vuelve a abrir la página.');
   else decir(textos[fase] ?? '');
 });
